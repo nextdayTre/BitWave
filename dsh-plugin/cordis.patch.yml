@@ -1,0 +1,3 @@
+- insert:
+    - id: bitwave-page
+      name: '@local/bitwave-page'

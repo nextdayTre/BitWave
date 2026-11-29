@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "BitWave",
+    "description": "Opens BitWave, the wavetable bit-register instrument, as a page in the app. Up to eight lanes each compute Z = A <op> B over 8-256-bit words, with every nibble drawn as a sample; presets, unary ops, LFO, datasets, Record and expression operands are all present. Find it in the left sidebar as BitWave, and use Back to chat in the strip above the instrument to return. The page embeds the shipped single-file instrument, so it looks and behaves like bitwave-v2.html, with three differences: it does not follow the app's light and dark theme; share links and copied deeplinks do not work here, so open bitwave-v2.html to share; and the last edit can be lost if you leave the page within about a second. Turning the plugin off removes the sidebar entry and the page."
+  }
+}

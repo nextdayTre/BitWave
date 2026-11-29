@@ -78,10 +78,13 @@ export function createControls(deps) {
     if (!S.lfo.on) return;
     store.patch(() => {
       S.lfo.on = false;
+      S.lfo.t = 0;
       lfoBtn.setAttribute("aria-pressed", "false");
       const snap = S.lfo.base;
       if (snap) {
-        if (S.lfo.mode !== "csvStep") {
+        if (S.lfo.mode === "clock") {
+          evaluate();
+        } else if (S.lfo.mode !== "csvStep") {
           for (const k of liveLaneKeys()) {
             const sl = S.lanes[k];
             if (snap[k]) {
@@ -128,6 +131,16 @@ export function createControls(deps) {
       if (DEMO.rows && DEMO.rows.length) {
         applyExample(DEMO.i + 1, false, true);
       }
+      return;
+    }
+
+    if (S.lfo.mode === "clock") {
+      store.patch(() => {
+        S.lfo.t++;
+        evaluate();
+        renderStrip();
+        updateReadouts();
+      });
       return;
     }
 
@@ -282,7 +295,8 @@ export function createControls(deps) {
           : "drag a nibble · click a bit · Tab to edit";
     }
     lfoBSel.value = curLane().lfoB;
-    lfoBSel.hidden = freeOn || S.lfo.mode === "csvStep" || (!S.view3d && !S.showB);
+    lfoBSel.hidden =
+      freeOn || S.lfo.mode === "csvStep" || S.lfo.mode === "clock" || (!S.view3d && !S.showB);
   }
 
   /* The old "B" toggle's only unique capability was unpairing the second

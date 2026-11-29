@@ -70,6 +70,10 @@ const BRIDGE_KEYS = [
   "ready",
   "getState",
   "getDataset",
+  "getChimeLink",
+  "setChimeLink",
+  "sendToChime",
+  "receiveChime",
   "getManifest",
   "tools",
   "call",
@@ -563,7 +567,9 @@ async function main() {
       const pageManifest = await browser.evaluate("window.bitwave.getManifest()");
       assertEqual(pageManifest, getManifest());
       assertEqual(pageManifest.version, TOOLSET_VERSION);
-      assertEqual(pageManifest.relatedTools, []);
+      assertEqual(pageManifest.relatedTools.length, 1);
+      assertEqual(pageManifest.relatedTools[0].id, "ramanujan-chime");
+      assertEqual(pageManifest.relatedTools[0].status, "live");
       assertEqual(pageManifest.tools.length, TOOLS.length);
       assert(pageManifest.errorCodes.includes("E_INVALID_EXPRESSION"), "manifest lacks E_INVALID_EXPRESSION");
     });
@@ -1276,6 +1282,84 @@ async function main() {
       assert(out.afterA && out.afterA.includes("F9"), "the frozen lane operand keeps its error");
     });
 
+    await run("chime link (D55): bidirectional receiveChime auto-targets F1, tracks λ/κ, steps ×2b and transmits", async () => {
+      await browser.navigate(freshUrl);
+      const out = await browser.evaluate(`(() => {
+        const before = window.bitwave.getChimeLink();
+        const bootA = window.bitwave.getState().lanes["1"].frames.A;
+        const rx1 = window.bitwave.receiveChime({
+          type: "bitwave-chime-out",
+          source: "ramanujan-chime",
+          hex: "FD80038FFC80038F",
+          width: 64,
+          meta: { preset: 12, lambda: 0.5, kappa: 0.35, contact: true },
+        });
+        window.bitwave.addFreeFrame({ hex: "0000000000000000", label: "collapsed" }); // F2
+        window.bitwave.setExpression("F2", "collapse(F1, chime.lambda)");
+        const midState = window.bitwave.getState();
+
+        // ×2b width step (64 -> 128) widens BitWave automatically
+        const wideHex = "FD80038FFC80038F".repeat(2);
+        const rx2 = window.bitwave.receiveChime({
+          type: "bitwave-chime-out",
+          source: "ramanujan-chime",
+          hex: wideHex,
+          width: 128,
+          meta: { preset: 12, lambda: 1, kappa: 0.25, contact: true },
+        });
+        const wideState = window.bitwave.getState();
+
+        // Outbound TX for focused Lane and focused Free Frame
+        const txLane = window.bitwave.sendToChime();
+        window.bitwave.setFrame("F1");
+        const txFree = window.bitwave.sendToChime();
+
+        // Chime popover opens cleanly without overflow
+        document.getElementById("chimeBtn").click();
+        const panelOpen = !document.getElementById("chimePanel").hidden;
+        const overflow = document.documentElement.scrollWidth <= window.innerWidth;
+        document.getElementById("chimeClose").click();
+
+        return {
+          before,
+          bootA,
+          afterA: midState.lanes["1"].frames.A,
+          rx1,
+          f1: midState.freeFrames.F1,
+          f2Hex: midState.freeFrames.F2.hex,
+          rx2,
+          wideWidth: wideState.width,
+          wideF1Hex: wideState.freeFrames.F1.hex,
+          wideF2Hex: wideState.freeFrames.F2.hex,
+          txLane,
+          txFree,
+          panelOpen,
+          overflow,
+        };
+      })()`);
+      assertEqual(out.before.rx, false, "RX starts dormant");
+      assertEqual(out.before.tx, false, "TX starts dormant");
+      assertEqual(out.before.target, "auto");
+      assertEqual(out.rx1.ok, true);
+      assertEqual(out.rx1.frame, "F1", "auto-target creates/writes F1");
+      assertEqual(out.afterA, out.bootA, "focused lane operand A must not be overwritten");
+      assertEqual(out.f1.hex, "FD80038FFC80038F");
+      assertEqual(out.f1.label, "chime");
+      assert(out.f1.sourceNote && out.f1.sourceNote.includes("λ=0.50"), `sourceNote missing telemetry: ${out.f1.sourceNote}`);
+      assertEqual(out.f2Hex, "CB84468CCA84468C", "F2 collapse(F1, chime.lambda=0.5) must match exact rational");
+      assertEqual(out.rx2.ok, true);
+      assertEqual(out.wideWidth, 128, "×2b autoWidth widens BitWave to 128b");
+      assertEqual(out.wideF1Hex, "FD80038FFC80038F".repeat(2));
+      assertEqual(out.wideF2Hex, "8".repeat(32), "collapse at λ=1 collapses F2 to 0x8888...");
+      assertEqual(out.txLane.ok, true);
+      assertEqual(out.txLane.message.type, "bitwave-feed");
+      assertEqual(out.txFree.ok, true);
+      assertEqual(out.txFree.message.type, "bitwave-feed");
+      assertEqual(out.txFree.message.payload.hex, "FD80038FFC80038F".repeat(2));
+      assertEqual(out.panelOpen, true);
+      assertEqual(out.overflow, true);
+    });
+
     await run("the help panel agent tab opens and reports an active bridge", async () => {
       await browser.navigate(artifactUrl);
       await browser.evaluate(`(() => {
@@ -1365,7 +1449,7 @@ async function main() {
     await browser.close();
   }
 
-  console.log("BitWave agent browser verification (toolset 1.6.1 / schema 5)");
+  console.log("BitWave agent browser verification (toolset 1.7.0 / schema 5)");
   console.log(`  artifact: ${artifactPath} (${existsSync(artifactPath) ? readFileSync(artifactPath).length : 0} bytes)`);
   console.log(`  browser:  ${chromePath}`);
   console.log(

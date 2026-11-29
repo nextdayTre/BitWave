@@ -50,11 +50,13 @@ test("manifest is JSON-safe, versioned and strips run functions", () => {
   const manifest = getManifest();
   assert.equal(manifest.id, "bitwave");
   assert.equal(manifest.schemaVersion, SCHEMA_VERSION);
-  assert.equal(manifest.version, "1.6.1");
+  assert.equal(manifest.version, "1.7.0");
   assert.equal(manifest.tools.length, 6);
   assert.deepEqual(manifest.errorCodes, [...ERROR_CODES]);
   assert.ok(!("run" in manifest.tools[0]));
-  assert.deepEqual(manifest.relatedTools, []);
+  assert.equal(manifest.relatedTools.length, 1);
+  assert.equal(manifest.relatedTools[0].id, "ramanujan-chime");
+  assert.equal(manifest.relatedTools[0].status, "live");
   assert.equal(JSON.parse(JSON.stringify(manifest)).id, "bitwave");
 });
 

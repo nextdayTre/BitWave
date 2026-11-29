@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "BitWave tools (MCP)",
+    "description": "Connects the BitWave checkout's local MCP server (agent/mcp-server.mjs) over stdio, exposing its six pure tools to the model as mcp__bitwave__<tool>: manifest, analyze_register, evaluate_lane, compare_operands, parse_dataset and build_deeplink. The server runs from the checkout with Node, needs no browser and no network, and returns the same JSON envelope as BitWave's CLI and browser bridge. Turn the plugin off to remove the tools; the BitWave page and the instrument are unaffected. If the connection fails at startup, activation fails loudly instead of silently exposing nothing. The two absolute paths in cordis.patch.yml are machine-local: edit them if the checkout moves."
+  }
+}

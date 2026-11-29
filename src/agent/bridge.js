@@ -108,6 +108,7 @@ export function createAgentBridge(deps) {
     stopRecording,
     skipRecordSnapshot,
     readLog,
+    chimeLink,
   } = deps;
 
   /** Subscriber set; each listener is wrapped so one thrower cannot break others. */
@@ -676,6 +677,61 @@ export function createAgentBridge(deps) {
     };
   }
 
+  function getChimeLink() {
+    if (!chimeLink || typeof chimeLink.getState !== "function") return null;
+    return chimeLink.getState();
+  }
+
+  function setChimeLink(patch) {
+    if (!chimeLink || typeof chimeLink.configure !== "function") {
+      return failure("E_BAD_STATE", "chime link is unavailable");
+    }
+    const res = chimeLink.configure(patch);
+    if (!res.ok) {
+      return { ok: false, error: res.error, link: res.link, state: currentState() };
+    }
+    return { ok: true, link: res.link, state: currentState(), warnings: [] };
+  }
+
+  function sendToChime() {
+    if (!chimeLink || typeof chimeLink.sendNow !== "function") {
+      return failure("E_BAD_STATE", "chime link is unavailable");
+    }
+    const res = chimeLink.sendNow({ silent: false, dedupe: false });
+    if (!res.ok) {
+      return { ok: false, error: res.error, link: res.link, state: currentState() };
+    }
+    return {
+      ok: true,
+      frame: res.frame,
+      posted: res.posted,
+      message: res.message,
+      link: res.link,
+      state: currentState(),
+      warnings: [],
+    };
+  }
+
+  function receiveChime(msg) {
+    if (!chimeLink || typeof chimeLink.receive !== "function") {
+      return failure("E_BAD_STATE", "chime link is unavailable");
+    }
+    const res = chimeLink.receive(msg);
+    if (!res.ok) {
+      return { ok: false, error: res.error, link: res.link, state: currentState() };
+    }
+    return {
+      ok: true,
+      frame: res.frame,
+      width: res.width,
+      hex: res.hex,
+      created: res.created,
+      link: res.link,
+      state: currentState(),
+      warnings: [],
+    };
+  }
+
   function getDeeplink() {
     try {
       share.update();
@@ -724,6 +780,10 @@ export function createAgentBridge(deps) {
       ready: true,
       getState: currentState,
       getDataset,
+      getChimeLink,
+      setChimeLink,
+      sendToChime,
+      receiveChime,
       getManifest,
       tools: toolDefinitions,
       call: (name, args) => callTool(name, args),

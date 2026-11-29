@@ -1,0 +1,17 @@
+# Connects the BitWave repo's own MCP server (agent/mcp-server.mjs) over stdio.
+# No dependencies, no browser, no network: the server imports src/core/*.ts
+# directly, so it needs Node >= 23.6 for native type stripping.
+#
+# The two paths are absolute on purpose — this is a private, machine-local
+# bundle, and the server must run from the checkout that owns src/core.
+- insert:
+    - id: bitwave-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: bitwave
+        transport: stdio
+        command: node
+        args:
+          - 'C:\Users\trevor\Documents\BitWave\agent\mcp-server.mjs'
+        cwd: 'C:\Users\trevor\Documents\BitWave'
+        failOnStartupError: true

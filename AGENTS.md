@@ -13,7 +13,7 @@ disagree: one implementation, one envelope, deterministic output.
 
 Onboarding path: this file → the normative contract
 [`docs/AGENT-INTERFACE.md`](docs/AGENT-INTERFACE.md). User docs:
-[`README.md`](README.md). Version: toolset `1.6.1`, state schema `1`, `.bitwave` schema
+[`README.md`](README.md). Version: toolset `1.7.0`, state schema `1`, `.bitwave` schema
 `5` (schemas 1–4 still load and upgrade). Toolset 1.4.0 was the dynamic-lanes slice:
 lanes are a live 1–8 set, frames are `A`–`P`/`Z1`–`Z8`, and the bridge focuses only lanes
 the tree carries. Toolset 1.5.0 (D48) adds the opt-in dataset readback:
@@ -28,7 +28,17 @@ legible: when an expression source cannot evaluate (most often because a referen
 frame was deleted) the clocked pass keeps the last settled bits but reports why through
 `freeFrames.*.expressionError` / `lanes.*.expressionErrors`, with the same warning on the
 cards, the stage badge and the source editor. Additive and transient — no schema, share,
-Record or tool change.
+Record or tool change. Toolset 1.7.0 (D55) closes the live bidirectional
+`BroadcastChannel('bitwave-feed')` loop with **The Ramanujan Chime** (`chime` popover in
+`01 // SOURCE`, opt-in bridge `getChimeLink`/`setChimeLink`/`sendToChime`/`receiveChime`,
+`relatedTools: ["ramanujan-chime"]`, auto-targeting Free Frame `F1`, `×2b` auto-width
+sync, echo-loop guard), adds exact-rational cyclic-endomorphism & register-as-modulator
+expression primitives (`rol`, `ror`, `conj`, `anti`, `lerp`, `collapse`, `attract`,
+`cavity`, `tent`, `fold`, `nib`, `tap`, `tapb`, `t`, `chime.lambda`, `chime.kappa`),
+AST-aware topological evaluation, the `clock` LFO mode, and four Chime / Seed Calculus
+presets (see [`docs/BITWAVE-SEED-CALCULUS.md`](docs/BITWAVE-SEED-CALCULUS.md)). Two
+author-invited creative patches — **Vector Wavetable Orbit** (bilinear four-corner morph)
+and **Bit-Reversal Prism** (FFT bit-order mirror) — extend the catalog to 17 (D58).
 
 ## Quick start
 
@@ -257,7 +267,11 @@ Rules:
    GUI visual cleanup organized the frames view into a two-zone browser with a lane
    sidebar and filter pills, framed the five control groups as numbered dock modules
    `01 // SOURCE`…`05 // MOTION`, and refined the header/stage HUD styling without changing
-   behaviour, schemas or core maths).
+   behaviour, schemas or core maths; the D56 header-placement slice moved the curated
+   `presets…` opener from `01 // SOURCE` into the top bar beside the width slider, between
+   the brand/tagline and that slider — a layout re-homing with unchanged preset logic; the
+   D57 treatment presents that opener as an accent demo CTA (play chip, uppercase label,
+   disclosure caret) while leaving the preset list, loading path and layout unchanged).
 
 Acceptance checks:
 
@@ -277,6 +291,7 @@ node agent/verify-browser.mjs
 | `docs/AGENT-INTERFACE.md` | contract: tools, envelope, deeplink, state, bridge, CLI, MCP |
 | `docs/AGENT-SCREENSHOTS.md` | reproducible states + headless Chrome recipes |
 | `docs/BITWAVE-ECOSYSTEM-MAP.md` | sibling tools and what a handoff would carry |
+| `docs/BITWAVE-SEED-CALCULUS.md` | companion math note (mirrors Chime's `VESSEL-CALCULUS.md`): Base-16 (Y) × 4-bit (X) dual radix, $V \to R$ collapse, dual 4-rung derivative ladders ($\mathbb{Z}_4$ phase + $\Delta_x/\Delta_t/\Delta_W$ Natural Fold) |
 | `docs/DYNAMIC-LANES.md` | design note (shipped): lane-count ceiling (13/8), the live 1–8 lane set, `+`/dup/del, compact share budget; D43–D46 |
 | `docs/ROUTING-IO-MODEL.md` | design note (exploration): lanes as computation vs housing, sends/fan-out, reference operands vs a frame/operator port graph, expressor sidechain I/O, cost/measurement plan |
 | `docs/DATASET-LIFECYCLE.md` | design note (exploration, revised): dataset readback/export + formal tools, step timeline/playback, provenance/citation and reproducibility, agent sorting-process workflow; function-frame/global-identity model deferred |

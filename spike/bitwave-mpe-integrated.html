@@ -1,0 +1,1488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BitWave — Integrated 2D Stage + Top-Bar LFO + Silent MPE Rail (Spike)</title>
+<style>
+  :root {
+    --bg:           #08090c;
+    --surface:      #0a0c10;
+    --panel:        #0d1015;
+    --panel-hi:     #12161d;
+    --panel-hover:  #181d26;
+    --line:         #1b212b;
+    --line-soft:    #141920;
+    --line-hi:      #2a3341;
+    --text:         #e8edf5;
+    --dim:          #67728a;
+    --dimmer:       #3f4859;
+    --accent:       #34d399;
+    --accent-hi:    #5eead4;
+    --accent-low:   #22c55e;
+    --accent-soft:  rgba(52, 211, 153, 0.10);
+    --accent-border:rgba(52, 211, 153, 0.38);
+    --inf:          #f5b544;
+    --pad:          40px;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 12px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .shell {
+    min-height: 100vh;
+    display: flex; flex-direction: column;
+    background: var(--bg);
+  }
+
+  /* ── TOP BAR (with lifted 05 // MOTION LFO module) ── */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 14px; padding: 8px 20px;
+    background: var(--surface); border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 10px;
+  }
+  .brand-logo {
+    display: flex; align-items: center; gap: 6px;
+    font-weight: 600; font-size: 14px; letter-spacing: 0.01em; color: var(--text);
+  }
+  .brand-logo svg { width: 18px; height: 14px; stroke: var(--accent); fill: none; stroke-width: 1.8; }
+  .brand-sub { color: var(--dim); font-size: 11px; }
+
+  .width-ctrl {
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--mono); font-size: 11px; color: var(--dim);
+  }
+  .width-ctrl input[type="range"] {
+    width: 130px; accent-color: var(--accent); cursor: pointer; margin: 0;
+  }
+  .width-val { color: var(--text); min-width: 116px; }
+
+  /* Lifted 05 // MOTION pill in top bar */
+  .top-motion {
+    display: flex; align-items: center; gap: 6px;
+    padding: 4px 8px; border-radius: 5px;
+    background: var(--panel); border: 1px solid var(--line);
+  }
+  .top-motion .tag {
+    font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.07em;
+    color: var(--accent); text-transform: uppercase; margin-right: 2px;
+  }
+
+  .top-right { display: flex; align-items: center; gap: 6px; }
+
+  button, select {
+    font-family: var(--mono); font-size: 11px;
+    background: var(--panel); color: var(--text);
+    border: 1px solid var(--line-hi); border-radius: 4px;
+    padding: 4px 8px; cursor: pointer;
+    transition: border-color 110ms, background 110ms, color 110ms;
+  }
+  button:hover, select:hover { border-color: var(--accent-border); background: var(--panel-hi); }
+  button.on, button.active {
+    border-color: var(--accent); background: var(--accent-soft); color: var(--accent);
+  }
+  button.solid-on {
+    border-color: var(--accent); background: var(--accent); color: #08090c; font-weight: 600;
+  }
+  button.amber { border-color: rgba(245, 181, 68, 0.42); color: var(--inf); }
+  button.xs { padding: 2px 6px; font-size: 10.5px; }
+
+  /* ── HERO 2D STAGE ── */
+  .stage-wrap {
+    position: relative;
+    background: radial-gradient(ellipse at 50% 45%, #0b0e14 0%, var(--bg) 72%);
+    border-bottom: 1px solid var(--line-soft);
+  }
+  .stage-pill {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    z-index: 3; display: flex; align-items: center; gap: 6px;
+    padding: 4px 8px; border-radius: 5px;
+    background: rgba(13, 16, 21, 0.88); border: 1px solid var(--line-hi);
+    backdrop-filter: blur(4px);
+    font-family: var(--mono); font-size: 11px; color: var(--dim);
+    white-space: nowrap;
+  }
+  .stage-pill .expr { color: var(--text); padding: 0 4px; }
+  .stage-pill .sep { color: var(--dimmer); }
+
+  .stage-legend {
+    position: absolute; top: 14px; right: var(--pad);
+    z-index: 3; display: flex; align-items: center; gap: 12px;
+    font-family: var(--mono); font-size: 10.5px; color: var(--dim);
+  }
+  .leg-item {
+    display: flex; align-items: center; gap: 5px; cursor: pointer;
+    padding: 2px 5px; border-radius: 3px; border: 1px solid transparent;
+  }
+  .leg-item:hover { border-color: var(--line-hi); color: var(--text); }
+  .leg-item.focused { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
+  .leg-line { width: 14px; height: 0; border-top: 1.5px solid var(--accent); }
+  .leg-line.a { opacity: 0.45; }
+  .leg-line.b { border-top-style: dashed; opacity: 0.65; }
+  .leg-line.z { border-top-width: 2.5px; }
+
+  canvas#wave {
+    width: 100%; height: 340px; display: block; cursor: crosshair;
+  }
+  .stage-hint {
+    position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%);
+    font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.08em;
+    color: var(--dimmer); pointer-events: none; text-transform: uppercase;
+  }
+
+  /* ── NIBBLE STRIP (#strip — aligned via --pad) ── */
+  .strip-wrap {
+    padding: 6px var(--pad) 6px;
+    background: var(--surface); border-bottom: 1px solid var(--line-soft);
+    position: relative;
+  }
+  .strip-tag {
+    position: absolute; left: 14px; top: 8px;
+    font-family: var(--mono); font-size: 10px; color: var(--accent);
+  }
+  .nibs {
+    display: grid; width: 100%;
+    font-family: var(--mono); text-align: center;
+  }
+  .nib-cell {
+    display: flex; flex-direction: column; align-items: center; gap: 1px;
+    padding: 2px 0; border-radius: 3px; cursor: ns-resize;
+    user-select: none;
+  }
+  .nib-cell:hover { background: rgba(255,255,255,0.045); }
+  .nib-hex { font-size: 11px; font-weight: 600; line-height: 1.2; }
+  .nib-idx { font-size: 8.5px; color: var(--dimmer); line-height: 1.1; }
+  .nib-pow { font-size: 8px; color: var(--dim); line-height: 1.1; min-height: 10px; }
+
+  /* ── SLIM SILENT MPE VELOCITY & TIMELINE RAIL (directly under #strip!) ── */
+  .mpe-rail {
+    background: #090b0f; border-bottom: 1px solid var(--line);
+    padding: 6px 0 8px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .mpe-rail[hidden] { display: none; }
+
+  .mpe-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 0 var(--pad); flex-wrap: wrap;
+    font-family: var(--mono); font-size: 10.5px; color: var(--dim);
+  }
+  .mpe-left, .mpe-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .mpe-title {
+    color: var(--text); font-weight: 600; letter-spacing: 0.05em;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .mini-dial { width: 22px; height: 22px; display: block; flex-shrink: 0; }
+  .mpe-metric { color: var(--dim); }
+  .mpe-metric b { color: var(--text); font-weight: 600; }
+  .mpe-metric b.ac { color: var(--accent); }
+  .mpe-metric b.inf { color: var(--inf); }
+
+  .mpe-vel-wrap {
+    position: relative; padding: 0 var(--pad);
+  }
+  .vel-axis-label {
+    position: absolute; left: 8px; font-family: var(--mono); font-size: 9px;
+    pointer-events: none; width: calc(var(--pad) - 14px); text-align: right;
+  }
+  .vel-axis-label.top { top: 5px; color: #e8edf5; }
+  .vel-axis-label.bot { bottom: 6px; color: var(--accent); }
+  canvas#mpeVel {
+    width: 100%; height: 64px; display: block;
+    background: var(--bg); border: 1px solid var(--line-soft); border-radius: 3px;
+    cursor: crosshair;
+  }
+
+  .mpe-scrub {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 10px;
+    align-items: center; padding: 0 var(--pad);
+    font-family: var(--mono); font-size: 10px; color: var(--dim);
+  }
+  .mpe-scrub input[type="range"] {
+    width: 100%; accent-color: var(--accent); cursor: pointer; margin: 0;
+  }
+
+  /* ── READOUT BAR (Truth Table + A/B/Z Hex) ── */
+  .readout-bar {
+    display: flex; align-items: center; gap: 14px;
+    padding: 8px var(--pad); background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    font-family: var(--mono); font-size: 10.5px;
+    flex-wrap: wrap;
+  }
+  .truth-box {
+    display: grid; grid-template-columns: repeat(4, auto); gap: 3px 10px;
+    padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px;
+    background: var(--panel); color: var(--dim); font-size: 10px;
+  }
+  .truth-box b { color: var(--text); font-weight: 600; }
+  .hex-row {
+    display: flex; align-items: center; gap: 12px; flex: 1; flex-wrap: wrap;
+    min-width: 280px;
+  }
+  .hex-item { display: flex; align-items: center; gap: 5px; max-width: 100%; }
+  .hex-lbl { color: var(--dim); }
+  .hex-lbl.active {
+    color: var(--accent); border: 1px solid var(--accent-border);
+    padding: 0 4px; border-radius: 3px; background: var(--accent-soft);
+  }
+  .hex-code {
+    color: var(--text); letter-spacing: 0.03em;
+    max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .pop-read { color: var(--dim); margin-left: auto; }
+  .pop-read b { color: var(--text); }
+
+  /* ── 4-MODULE BOTTOM DOCK (freed up by lifting 05 // MOTION to top bar!) ── */
+  .dock {
+    display: grid;
+    grid-template-columns: 1.15fr 0.9fr 1.65fr 0.9fr;
+    gap: 10px; padding: 10px var(--pad) 16px;
+    background: var(--bg);
+  }
+  @media (max-width: 1020px) {
+    .dock { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 640px) {
+    :root { --pad: 16px; }
+    .dock { grid-template-columns: 1fr; }
+  }
+
+  .mod {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 5px; padding: 8px 10px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .mod-h {
+    font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.08em;
+    color: var(--accent); opacity: 0.78; text-transform: uppercase;
+    display: flex; justify-content: space-between;
+  }
+  .mod-row { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .mod-note { font-family: var(--mono); font-size: 10px; color: var(--dim); }
+
+  input.hex-edit {
+    font-family: var(--mono); font-size: 11px; width: 100%;
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--line-hi); border-radius: 4px;
+    padding: 4px 7px; outline: none;
+  }
+  input.hex-edit:focus { border-color: var(--accent); }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 14px; right: 18px; z-index: 20;
+    background: var(--panel-hi); border: 1px solid var(--accent-border);
+    color: var(--accent); font-family: var(--mono); font-size: 11px;
+    padding: 6px 10px; border-radius: 4px; opacity: 0; pointer-events: none;
+    transition: opacity 160ms;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- TOP BAR: BitWave + WIDTH + LIFTED 05 // MOTION (LFO) + MPE Toggle -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg viewBox="0 0 24 16"><path d="M1 10 Q5 2 9 8 T17 6 T23 10" stroke-linecap="round"/></svg>
+        <span>BitWave</span>
+      </div>
+      <span class="brand-sub">registers as waveforms — every nibble is a sample</span>
+    </div>
+
+    <div class="width-ctrl">
+      <span>WIDTH</span>
+      <input type="range" id="widthSlider" min="0" max="4" step="1" value="4" />
+      <span class="width-val" id="widthVal">256 bits · 64 nibbles</span>
+    </div>
+
+    <!-- 05 // MOTION lifted up into top bar per mockup -->
+    <div class="top-motion" title="05 // MOTION — lifted into top bar for real-time modulation clarity">
+      <span class="tag">05 // MOTION</span>
+      <button id="btnLfo" class="xs">LFO</button>
+      <select id="lfoOp">
+        <option value="rol4" selected>ROL 4</option>
+        <option value="ror4">ROR 4</option>
+        <option value="addDelta">ADD Δ</option>
+        <option value="add1">ADD +1</option>
+        <option value="not">NOT</option>
+      </select>
+      <select id="lfoRate">
+        <option value="500">1/2</option>
+        <option value="250">1/4</option>
+        <option value="125" selected>1/8</option>
+        <option value="65">1/16</option>
+      </select>
+      <select id="lfoTarget">
+        <option value="b" selected>B only</option>
+        <option value="a">A only</option>
+        <option value="ab">A + B</option>
+      </select>
+    </div>
+
+    <div class="top-right">
+      <button id="btnToggleMpe" class="on">MPE RAIL</button>
+      <button id="btnWindingColor" class="on" title="Toggle live horizontal color-winding stops on main 2D spline">WIND COLOR</button>
+    </div>
+  </header>
+
+  <!-- HERO 2D BITWAVE STAGE -->
+  <section class="stage-wrap">
+    <div class="stage-pill">
+      <span>Lane 1</span>
+      <span class="sep">|</span>
+      <span class="expr" id="stageExpr">LANE 1 · A ⊕ B → Z1</span>
+      <span class="sep">|</span>
+      <button id="btnProof500" class="xs amber">500-Fold Proof</button>
+    </div>
+
+    <div class="stage-legend">
+      <div class="leg-item" data-focus="a"><span class="leg-line a"></span><span>A</span></div>
+      <div class="leg-item focused" data-focus="b"><span class="leg-line b"></span><span>B</span></div>
+      <div class="leg-item" data-focus="z"><span class="leg-line z"></span><span>Z1</span></div>
+    </div>
+
+    <canvas id="wave"></canvas>
+    <div class="stage-hint" id="stageHint">DRAG A NIBBLE · WHEEL TO POKE · WATCH EPICENTERS FOLD ON THE LIVE SPLINE</div>
+  </section>
+
+  <!-- 64-NIBBLE REGISTER STRIP (#strip) -->
+  <section class="strip-wrap">
+    <span class="strip-tag" id="stripTag">B</span>
+    <div class="nibs" id="nibs"></div>
+  </section>
+
+  <!-- SLIM SILENT MPE VELOCITY & TIMELINE RAIL (aligned pixel-for-pixel under #strip) -->
+  <section class="mpe-rail" id="mpeRail">
+    <div class="mpe-bar">
+      <div class="mpe-left">
+        <span class="mpe-title">
+          <svg class="mini-dial" id="miniDial" viewBox="0 0 36 36"></svg>
+          MPE WINDING
+        </span>
+        <span class="mpe-metric">T=<b class="ac" id="mpeTick">0</b></span>
+        <span class="mpe-metric">σ<sub>T</sub>=<b id="mpeOct">0.00</b></span>
+        <span class="mpe-metric">q=<b id="mpeQ">0</b>·Θ=<b id="mpeTheta">0</b></span>
+        <span class="mpe-metric" id="mpeScaleNote">all untouched @ <b class="ac">u₀=80</b></span>
+      </div>
+      <div class="mpe-right">
+        <button id="btnTrackZ" class="xs on" title="Track winding on derived Z1">Z1</button>
+        <button id="btnTrackB" class="xs" title="Track winding on operand B">B</button>
+        <button id="btnTrackA" class="xs" title="Track winding on operand A">A</button>
+        <span style="color:var(--dimmer)">|</span>
+        <button id="btnCoolProp" class="xs on">t/T</button>
+        <button id="btnCoolLog" class="xs">log₂</button>
+        <select id="strideSel" style="padding:2px 5px;font-size:10.5px;">
+          <option value="7" selected>S=7 Fifths</option>
+          <option value="1">S=1 +30°</option>
+          <option value="5">S=5 Fourths</option>
+        </select>
+        <span style="color:var(--dimmer)">|</span>
+        <button id="btnUnwind" class="xs">← Unwind</button>
+        <button id="btnStep1" class="xs">+1</button>
+        <button id="btnStep100" class="xs">+100</button>
+        <button id="btnResetT0" class="xs">Reset T₀</button>
+      </div>
+    </div>
+
+    <div class="mpe-vel-wrap">
+      <span class="vel-axis-label top">90</span>
+      <span class="vel-axis-label bot">80</span>
+      <canvas id="mpeVel"></canvas>
+    </div>
+
+    <div class="mpe-scrub">
+      <span>T₀ (0)</span>
+      <input type="range" id="scrubSlider" min="0" max="0" value="0" />
+      <span id="scrubMax">T = 0</span>
+    </div>
+  </section>
+
+  <!-- READOUT ROW (Truth Table + A / B / Z1 Hex) -->
+  <section class="readout-bar">
+    <div class="truth-box" id="truthBox">
+      <span>00</span><b>0</b><span>01</span><b>0</b>
+      <span>10</span><b>0</b><span>11</span><b>0</b>
+    </div>
+    <div class="hex-row">
+      <div class="hex-item">
+        <span class="hex-lbl" id="lblA">A</span>
+        <span class="hex-code" id="hexA"></span>
+      </div>
+      <div class="hex-item">
+        <span class="hex-lbl active" id="lblB">B</span>
+        <span class="hex-code" id="hexB"></span>
+      </div>
+      <div class="hex-item">
+        <span class="hex-lbl" id="lblZ">Z1</span>
+        <span class="hex-code" id="hexZ"></span>
+      </div>
+    </div>
+    <div class="pop-read">POP Z1 <b id="popZ">0</b></div>
+  </section>
+
+  <!-- 4-MODULE BOTTOM DOCK (05 // MOTION now lives cleanly in the top bar!) -->
+  <footer class="dock">
+    <div class="mod">
+      <div class="mod-h"><span>01 // SOURCE · CHIME</span><span>bitwave-mpe/1.1</span></div>
+      <div class="mod-row">
+        <button id="btnCopyChime" class="on">Copy Chime JSON</button>
+        <button id="btnDemo500" class="amber">500-Fold Proof</button>
+        <button id="btnDockReset">Reset T₀</button>
+      </div>
+      <span class="mod-note" id="hoverInfo">Hover any nibble on #wave or #mpeVel to inspect</span>
+    </div>
+
+    <div class="mod">
+      <div class="mod-h"><span>02 // EDIT FOCUS</span><span id="editBadge">editing B</span></div>
+      <div class="mod-row">
+        <button id="btnEditA" class="xs">Edit A</button>
+        <button id="btnEditB" class="xs on">Edit B</button>
+      </div>
+      <input class="hex-edit" id="hexEditInput" spellcheck="false" />
+    </div>
+
+    <div class="mod">
+      <div class="mod-h"><span>03 // OPERATE</span><span>real-time folds</span></div>
+      <div class="mod-row">
+        <button class="xs" data-preset="sine">sine</button>
+        <button class="xs" data-preset="cosine">cos</button>
+        <button class="xs" data-preset="tri">tri</button>
+        <button class="xs" data-preset="saw">saw</button>
+        <button class="xs" data-preset="square">sq</button>
+        <button class="xs" data-op="rol4">ROL 4</button>
+        <button class="xs" data-op="ror4">ROR 4</button>
+        <button class="xs" data-op="not">NOT</button>
+        <button class="xs" data-op="add1">ADD +1</button>
+        <button class="xs" data-op="addDelta">ADD Δ</button>
+      </div>
+    </div>
+
+    <div class="mod">
+      <div class="mod-h"><span>04 // DERIVE</span><span id="opSymBadge">Z1 = A ⊕ B</span></div>
+      <div class="mod-row" id="binopRow">
+        <button class="xs" data-binop="and">AND</button>
+        <button class="xs" data-binop="or">OR</button>
+        <button class="xs on" data-binop="xor">XOR</button>
+        <button class="xs" data-binop="add">ADD</button>
+        <button class="xs" data-binop="sub">SUB</button>
+      </div>
+      <span class="mod-note">Try ADD or XOR + top-bar LFO!</span>
+    </div>
+  </footer>
+
+</div>
+<div class="toast" id="toast">Copied!</div>
+
+<script>
+// ============================================================================
+// === 1. BITWAVE MONOTONE CUBIC SPLINE (exact port of src/core/spline.ts) ====
+// ============================================================================
+
+function buildSpline(xs, ys) {
+  const n = xs.length;
+  const h = new Array(n - 1);
+  const d = new Array(n - 1);
+  const m = new Array(n);
+  for (let i = 0; i < n - 1; i++) {
+    h[i] = xs[i + 1] - xs[i];
+    d[i] = h[i] === 0 ? 0 : (ys[i + 1] - ys[i]) / h[i];
+  }
+  m[0] = 0;
+  m[n - 1] = 0;
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) {
+      m[i] = 0;
+    } else {
+      const w1 = 2 * h[i] + h[i - 1];
+      const w2 = h[i] + 2 * h[i - 1];
+      m[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+    }
+  }
+  return { xs, ys, m, h, n };
+}
+
+function evalSpline(sp, x) {
+  const { xs, ys, m, h, n } = sp;
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[n - 1]) return ys[n - 1];
+  let i = 0;
+  while (i < n - 2 && x > xs[i + 1]) i++;
+  const t = (x - xs[i]) / h[i];
+  const t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * ys[i]
+    + (t3 - 2 * t2 + t) * h[i] * m[i]
+    + (-2 * t3 + 3 * t2) * ys[i + 1]
+    + (t3 - t2) * h[i] * m[i + 1];
+}
+
+// ============================================================================
+// === 2. SILENT MPE COLOR-WINDING CORE (DOM-FREE, FORMULA SHEET v1.1) ========
+// ============================================================================
+
+const WIDTHS  = [16, 32, 64, 128, 256];
+const U_FLOOR = 80;
+const U_PEAK  = 90;
+const MAX_HISTORY = 2000; // bounded transient ring (matches BitWave Record ethos)
+
+const WHEEL = [
+  { spoke:  0, hex: "#34D399", rgb: [ 52, 211, 153] }, // Default BitWave Green
+  { spoke:  1, hex: "#22D3EE", rgb: [ 34, 211, 238] },
+  { spoke:  2, hex: "#38BDF8", rgb: [ 56, 189, 248] },
+  { spoke:  3, hex: "#60A5FA", rgb: [ 96, 165, 250] },
+  { spoke:  4, hex: "#818CF8", rgb: [129, 140, 248] },
+  { spoke:  5, hex: "#A78BFA", rgb: [167, 139, 250] },
+  { spoke:  6, hex: "#F472B6", rgb: [244, 114, 182] }, // Antipode (+180 deg)
+  { spoke:  7, hex: "#FA5C38", rgb: [250,  92,  56] }, // 1st Fifth (S=7)
+  { spoke:  8, hex: "#F97316", rgb: [249, 115,  22] },
+  { spoke:  9, hex: "#F5B544", rgb: [245, 181,  68] }, // BitWave --inf Amber
+  { spoke: 10, hex: "#FACC15", rgb: [250, 204,  21] },
+  { spoke: 11, hex: "#A3E635", rgb: [163, 230,  53] },
+];
+
+const OPSYM = { and: "&", or: "|", xor: "⊕", add: "+", sub: "−" };
+const mod = (n, m) => ((n % m) + m) % m;
+
+function mixWhiteHex(rgb, a) {
+  const t = Math.max(0, Math.min(1, a));
+  const r = Math.round(rgb[0] + (255 - rgb[0]) * t);
+  const g = Math.round(rgb[1] + (255 - rgb[1]) * t);
+  const b = Math.round(rgb[2] + (255 - rgb[2]) * t);
+  return "#" + [r, g, b].map(x => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+function presetNibbles(kind, M) {
+  const out = new Array(M);
+  for (let i = 0; i < M; i++) {
+    const u = i / M;
+    if (kind === "sine") {
+      out[i] = Math.max(0, Math.min(15, Math.round(7.5 + 7.5 * Math.sin(u * Math.PI * 2))));
+    } else if (kind === "cosine") {
+      out[i] = Math.max(0, Math.min(15, Math.round(7.5 + 7.5 * Math.cos(u * Math.PI * 2))));
+    } else if (kind === "tri") {
+      const tri = u < 0.5 ? u * 2 : (1 - u) * 2;
+      out[i] = Math.round(tri * 15);
+    } else if (kind === "saw") {
+      out[i] = Math.round(u * 15);
+    } else if (kind === "square") {
+      out[i] = u < 0.5 ? 15 : 0;
+    } else {
+      out[i] = 0;
+    }
+  }
+  return out;
+}
+
+function nibsToHex(arr) { return arr.map(v => v.toString(16).toUpperCase()).join(""); }
+function hexToNibs(str, M) {
+  const clean = str.replace(/[^0-9a-fA-F]/g, "").toUpperCase();
+  const out = new Array(M).fill(0);
+  const pad = clean.padStart(M, "0").slice(-M);
+  for (let i = 0; i < M; i++) out[i] = parseInt(pad[i], 16) || 0;
+  return out;
+}
+
+function deriveZ(A, B, binop) {
+  const M = A.length;
+  const Z = new Array(M);
+  const carries = new Array(M).fill(0);
+  let carryOut = 0;
+  if (binop === "add") {
+    let c = 0;
+    for (let i = M - 1; i >= 0; i--) {
+      const s = A[i] + B[i] + c;
+      Z[i] = s & 15;
+      c = s >> 4;
+      carries[i] = c;
+    }
+    carryOut = c;
+  } else if (binop === "sub") {
+    let b = 0;
+    for (let i = M - 1; i >= 0; i--) {
+      let d = A[i] - B[i] - b;
+      if (d < 0) { d += 16; b = 1; carries[i] = -1; } else { b = 0; }
+      Z[i] = d & 15;
+    }
+    carryOut = -b;
+  } else {
+    for (let i = 0; i < M; i++) {
+      Z[i] = binop === "and" ? (A[i] & B[i])
+           : binop === "or"  ? (A[i] | B[i])
+           : (A[i] ^ B[i]);
+    }
+  }
+  return { Z, carries, carryOut };
+}
+
+function computeTruthAndPop(A, B, Z) {
+  const counts = [0, 0, 0, 0];
+  let popZ = 0;
+  for (let i = 0; i < A.length; i++) {
+    for (let bit = 0; bit < 4; bit++) {
+      const a = (A[i] >> bit) & 1;
+      const b = (B[i] >> bit) & 1;
+      counts[(a << 1) | b]++;
+      popZ += (Z[i] >> bit) & 1;
+    }
+  }
+  return { counts, popZ };
+}
+
+function emptyWinding(M) {
+  return { w: new Array(M).fill(0), lastTick: new Array(M).fill(0), globalFold: 0, lockAngle: 0, lastEpicenters: [] };
+}
+
+function cloneWinding(wd) {
+  return {
+    w: wd.w.slice(), lastTick: wd.lastTick.slice(),
+    globalFold: wd.globalFold, lockAngle: wd.lockAngle,
+    lastEpicenters: wd.lastEpicenters.slice(),
+  };
+}
+
+function createFrame0(width, binop) {
+  const M = width / 4;
+  // Visually rich starting waves matching Trevor's 256-bit screenshot feel
+  const A = presetNibbles("sine", M);
+  const B = presetNibbles("tri", M);
+  const { Z } = deriveZ(A, B, binop);
+  return {
+    width, binop, tick: 0,
+    A, B, Z,
+    wind: { a: emptyWinding(M), b: emptyWinding(M), z: emptyWinding(M) },
+  };
+}
+
+function cloneFrame(f) {
+  return {
+    width: f.width, binop: f.binop, tick: f.tick,
+    A: f.A.slice(), B: f.B.slice(), Z: f.Z.slice(),
+    wind: { a: cloneWinding(f.wind.a), b: cloneWinding(f.wind.b), z: cloneWinding(f.wind.z) },
+  };
+}
+
+function applyRegOp(reg, wd, op, tick, stride) {
+  const M = reg.length;
+  const r = reg.slice();
+  const w = cloneWinding(wd);
+  w.lastEpicenters = [];
+
+  if (op === "rol4") {
+    const first = r.shift(); r.push(first);
+    const w0 = w.w.shift(); w.w.push(w0 + 1);
+    const t0 = w.lastTick.shift(); w.lastTick.push(tick);
+    w.globalFold += 1;
+    w.lockAngle = mod(w.lockAngle + stride, 12);
+    w.lastEpicenters.push(M - 1);
+  } else if (op === "ror4") {
+    const last = r.pop(); r.unshift(last);
+    const wL = w.w.pop(); w.w.unshift(wL - 1);
+    const tL = w.lastTick.pop(); w.lastTick.unshift(tick);
+    w.globalFold -= 1;
+    w.lockAngle = mod(w.lockAngle - stride, 12);
+    w.lastEpicenters.push(0);
+  } else if (op === "not") {
+    for (let i = 0; i < M; i++) {
+      r[i] = 15 - r[i];
+      w.w[i] += 6;
+      w.lastTick[i] = tick;
+      w.lastEpicenters.push(i);
+    }
+  } else if (op === "add1" || op === "addDelta") {
+    let carry = 0;
+    for (let i = M - 1; i >= 0; i--) {
+      let d = 0;
+      if (op === "add1") d = (i === M - 1 ? 1 : 0);
+      else {
+        // Staggered organic deltas so multiple distinct epicenters fire cleanly
+        if (i === M - 1) d = 3;
+        else if (i === Math.floor(M * 0.75)) d = 2;
+        else if (i === Math.floor(M * 0.5)) d = 1;
+        else if (i === Math.floor(M * 0.25)) d = 1;
+      }
+      const sum = r[i] + d + carry;
+      const cOut = Math.floor(sum / 16);
+      r[i] = mod(sum, 16);
+      if (cOut !== 0) {
+        w.w[i] += cOut;
+        w.lastTick[i] = tick;
+        w.lastEpicenters.push(i);
+      }
+      carry = cOut;
+    }
+    if (carry !== 0) {
+      w.globalFold += carry;
+      w.lockAngle = mod(w.lockAngle + carry * stride, 12);
+    }
+  }
+  return { reg: r, wind: w };
+}
+
+function updateZWinding(prevZ, nextZ, carries, carryOut, prevWZ, tick, stride, binop) {
+  const M = nextZ.length;
+  const wz = cloneWinding(prevWZ);
+  wz.lastEpicenters = [];
+
+  for (let i = 0; i < M; i++) {
+    // Overflow/fold on Z1:
+    // - For ADD/SUB: explicit nibble carry/borrow!
+    // - For XOR/AND/OR: boundary crossing / high-bit wrap (crossing 0xF<->0x0 or MSB flip with large jump)
+    let foldDelta = 0;
+    if (binop === "add" || binop === "sub") {
+      foldDelta = carries[i];
+    } else {
+      const diff = nextZ[i] - prevZ[i];
+      if (Math.abs(diff) >= 8) foldDelta = diff > 0 ? 1 : -1;
+    }
+    if (foldDelta !== 0) {
+      wz.w[i] += foldDelta;
+      wz.lastTick[i] = tick;
+      wz.lastEpicenters.push(i);
+    }
+  }
+  if (carryOut !== 0) {
+    wz.globalFold += carryOut;
+    wz.lockAngle = mod(wz.lockAngle + carryOut * stride, 12);
+  }
+  return wz;
+}
+
+function stepFrame(prev, op, target, stride) {
+  const next = cloneFrame(prev);
+  next.tick = prev.tick + 1;
+  if (target === "a" || target === "ab") {
+    const res = applyRegOp(prev.A, prev.wind.a, op, next.tick, stride);
+    next.A = res.reg; next.wind.a = res.wind;
+  }
+  if (target === "b" || target === "ab") {
+    const res = applyRegOp(prev.B, prev.wind.b, op, next.tick, stride);
+    next.B = res.reg; next.wind.b = res.wind;
+  }
+  const { Z, carries, carryOut } = deriveZ(next.A, next.B, next.binop);
+  next.Z = Z;
+  next.wind.z = updateZWinding(prev.Z, Z, carries, carryOut, prev.wind.z, next.tick, stride, next.binop);
+  return next;
+}
+
+function pokeFrameNibble(prev, which, idx, newValOrDelta, isDelta, stride) {
+  const next = cloneFrame(prev);
+  next.tick = prev.tick + 1;
+  const arr = which === "a" ? next.A : next.B;
+  const wd  = which === "a" ? next.wind.a : next.wind.b;
+  wd.lastEpicenters = [];
+
+  if (isDelta) {
+    const sum = arr[idx] + newValOrDelta;
+    const cOut = Math.floor(sum / 16);
+    arr[idx] = mod(sum, 16);
+    if (cOut !== 0) {
+      wd.w[idx] += cOut;
+      wd.lastTick[idx] = next.tick;
+      wd.lastEpicenters.push(idx);
+    }
+  } else {
+    const clamped = Math.max(0, Math.min(15, newValOrDelta));
+    const jump = clamped - arr[idx];
+    arr[idx] = clamped;
+    if (Math.abs(jump) >= 8) {
+      wd.w[idx] += (jump > 0 ? 1 : -1);
+      wd.lastTick[idx] = next.tick;
+      wd.lastEpicenters.push(idx);
+    }
+  }
+
+  const { Z, carries, carryOut } = deriveZ(next.A, next.B, next.binop);
+  next.Z = Z;
+  next.wind.z = updateZWinding(prev.Z, Z, carries, carryOut, prev.wind.z, next.tick, stride, next.binop);
+  return next;
+}
+
+function evaluateMpePacket(frame, trackKey, coolingMode, stride) {
+  const reg = trackKey === "a" ? frame.A : trackKey === "b" ? frame.B : frame.Z;
+  const wd  = frame.wind[trackKey];
+  const M   = reg.length;
+  const T   = frame.tick;
+  const sentinelOctave = T > 0 ? Math.log2(T) : 0;
+  const denomLog = T > 0 ? Math.log2(1 + T) : 1;
+
+  const nodes = new Array(M);
+  for (let i = 0; i < M; i++) {
+    const ti = wd.lastTick[i];
+    let r = 0;
+    if (T > 0 && ti > 0) {
+      r = coolingMode === "log" ? (Math.log2(1 + ti) / denomLog) : (ti / T);
+    }
+    const vel = U_FLOOR + (U_PEAK - U_FLOOR) * r;
+    const spoke = (wd.w[i] === 0 && wd.lockAngle === 0)
+      ? 0
+      : mod(wd.w[i] * stride + wd.lockAngle, 12);
+    const hex = mixWhiteHex(WHEEL[spoke].rgb, r);
+    nodes[i] = {
+      i, v: reg[i], w: wd.w[i], lastTick: ti,
+      ratio: Number(r.toFixed(6)),
+      vel: Number(vel.toFixed(3)),
+      spoke, hex,
+    };
+  }
+
+  return {
+    schema: "bitwave-mpe-winding/1.1",
+    width: frame.width,
+    trackedFrame: trackKey.toUpperCase(),
+    tick: T,
+    sentinelOctave: Number(sentinelOctave.toFixed(6)),
+    globalFold: wd.globalFold,
+    lockAngle: wd.lockAngle,
+    params: { uFloor: U_FLOOR, uPeak: U_PEAK, coolingMode, stride, dispersion: 0, beta: 1.0 },
+    nodes,
+  };
+}
+
+// ============================================================================
+// === 3. APP STATE & INTEGRATED RENDERING ====================================
+// ============================================================================
+
+const app = {
+  width: 256,
+  binop: "xor",
+  editFrame: "b",       // A or B editable on #wave / #strip
+  trackFrame: "z",      // which frame's winding is displayed on #mpeVel & #wave
+  coolingMode: "proportional",
+  stride: 7,
+  showMpe: true,
+  windColorOn: true,
+  lfoOn: false,
+  lfoTimer: null,
+  history: [],
+  cursor: 0,
+  hoverIdx: -1,
+  dragging: false,
+};
+
+const $ = (id) => document.getElementById(id);
+const waveCanvas = $("wave");
+const velCanvas  = $("mpeVel");
+
+function curFrame() { return app.history[app.cursor]; }
+
+function pushHistory(frame) {
+  if (app.cursor < app.history.length - 1) {
+    app.history = app.history.slice(0, app.cursor + 1);
+  }
+  app.history.push(frame);
+  if (app.history.length > MAX_HISTORY) {
+    app.history.shift();
+  }
+  app.cursor = app.history.length - 1;
+}
+
+function resetAll(width = app.width) {
+  stopLfo();
+  app.width = width;
+  app.history = [createFrame0(width, app.binop)];
+  app.cursor = 0;
+  $("widthSlider").value = String(WIDTHS.indexOf(width));
+  render();
+}
+
+function run500FoldProof() {
+  stopLfo();
+  app.binop = "add";
+  app.trackFrame = "z";
+  syncTrackButtons();
+  syncBinopButtons();
+
+  // Build a crisp 500-tick proof on current width with exact milestones at t=40, 100, 250, 500
+  const M = app.width / 4;
+  const f0 = createFrame0(app.width, "add");
+  app.history = [f0];
+  let cur = f0;
+
+  const idx40  = Math.min(M - 1, Math.floor(M * 0.72));
+  const idx100 = Math.min(M - 1, Math.floor(M * 0.84));
+  const idx250 = Math.min(M - 1, Math.floor(M * 0.52));
+  const idx500 = Math.min(M - 1, Math.floor(M * 0.30));
+
+  for (let t = 1; t <= 500; t++) {
+    const next = cloneFrame(cur);
+    next.tick = t;
+    next.wind.z.lastEpicenters = [];
+    if (t === 40 || t === 100 || t === 250 || t === 500) {
+      const idx = t === 40 ? idx40 : t === 100 ? idx100 : t === 250 ? idx250 : idx500;
+      next.B[idx] = (next.B[idx] + 8) & 15;
+      const { Z } = deriveZ(next.A, next.B, "add");
+      next.Z = Z;
+      next.wind.z.w[idx] += 1;
+      next.wind.z.lastTick[idx] = t;
+      next.wind.z.lastEpicenters = [idx];
+    } else {
+      // Gentle ongoing modulation at the rightmost nibble so the wave visibly breathes
+      const last = M - 1;
+      next.B[last] = (next.B[last] + 1) & 15;
+      const { Z } = deriveZ(next.A, next.B, "add");
+      next.Z = Z;
+      if (next.B[last] === 0 && t < 350) {
+        next.wind.z.w[last] += 1;
+        next.wind.z.lastTick[last] = t;
+        next.wind.z.lastEpicenters = [last];
+      }
+    }
+    cur = next;
+    app.history.push(cur);
+  }
+  app.cursor = app.history.length - 1;
+  render();
+  toast("500-Fold Proof ready — scrub timeline back to T₀!");
+}
+
+// --- Canvas Helpers (shared --pad gutter!) ---
+function getPad() {
+  const vw = window.innerWidth;
+  const pad = vw <= 720 ? 16 : 40;
+  document.documentElement.style.setProperty("--pad", pad + "px");
+  return pad;
+}
+
+function prepCanvas(c) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const r = c.getBoundingClientRect();
+  const w = Math.max(1, Math.round(r.width));
+  const h = Math.max(1, Math.round(r.height));
+  if (c.width !== w * dpr || c.height !== h * dpr) {
+    c.width = w * dpr; c.height = h * dpr;
+  }
+  const ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+function strokeSpline(ctx, sp, x0, x1) {
+  ctx.beginPath();
+  const steps = Math.max(2, Math.ceil(x1 - x0));
+  for (let s = 0; s <= steps; s++) {
+    const x = x0 + ((x1 - x0) * s) / steps;
+    const y = evalSpline(sp, x);
+    if (s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+}
+
+function renderWave(frame, packet) {
+  const pad = getPad();
+  const { ctx, w, h } = prepCanvas(waveCanvas);
+  const M = frame.A.length;
+  const x0 = pad, x1 = w - pad;
+  const y0 = 36, y1 = h - 26;
+  const pw = x1 - x0, ph = y1 - y0;
+  const yOf = (val) => y1 - (val / 15) * ph;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Subtle horizontal nibble guides (0, 5, 8, A, F)
+  ctx.font = "9.5px ui-monospace, monospace";
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (const val of [0, 5, 8, 10, 15]) {
+    const y = yOf(val);
+    ctx.strokeStyle = val === 8 ? "rgba(52,211,153,0.14)" : "#131822";
+    ctx.setLineDash(val === 8 ? [3, 4] : []);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#3f4859";
+    ctx.fillText(val.toString(16).toUpperCase(), x0 - 10, y);
+  }
+
+  // Center hairline
+  const cx = (x0 + x1) / 2;
+  ctx.strokeStyle = "rgba(245,181,68,0.18)";
+  ctx.beginPath(); ctx.moveTo(cx, y0); ctx.lineTo(cx, y1); ctx.stroke();
+  ctx.fillStyle = "#f5b544";
+  ctx.beginPath(); ctx.arc(cx, yOf(7.5), 2.5, 0, Math.PI * 2); ctx.fill();
+
+  const xs = new Array(M);
+  for (let i = 0; i < M; i++) xs[i] = x0 + ((i + 0.5) / M) * pw;
+  const spA = buildSpline(xs, frame.A.map(yOf));
+  const spB = buildSpline(xs, frame.B.map(yOf));
+  const spZ = buildSpline(xs, frame.Z.map(yOf));
+
+  // Build horizontal color-winding gradient (single draw call — zero extra spline cost!)
+  function windingGrad() {
+    const g = ctx.createLinearGradient(x0, 0, x1, 0);
+    for (let i = 0; i < M; i++) {
+      const stop = (i + 0.5) / M;
+      g.addColorStop(stop, packet.nodes[i].hex);
+    }
+    return g;
+  }
+
+  const useWind = app.windColorOn && packet.tick > 0;
+
+  // Hover column highlight
+  if (app.hoverIdx >= 0 && app.hoverIdx < M) {
+    const colW = pw / M;
+    ctx.fillStyle = "rgba(255,255,255,0.03)";
+    ctx.fillRect(x0 + app.hoverIdx * colW, y0, colW, ph);
+  }
+
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+
+  // 1) Operand A (solid thin)
+  ctx.setLineDash([]);
+  ctx.strokeStyle = (useWind && app.trackFrame === "a")
+    ? windingGrad()
+    : `rgba(52,211,153,${app.editFrame === "a" ? 0.78 : 0.28})`;
+  ctx.lineWidth = app.editFrame === "a" ? 1.8 : 1.25;
+  strokeSpline(ctx, spA, x0, x1);
+
+  // 2) Operand B (dashed)
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = (useWind && app.trackFrame === "b")
+    ? windingGrad()
+    : `rgba(52,211,153,${app.editFrame === "b" ? 0.80 : 0.34})`;
+  ctx.lineWidth = app.editFrame === "b" ? 1.8 : 1.25;
+  strokeSpline(ctx, spB, x0, x1);
+  ctx.setLineDash([]);
+
+  // 3) Hero Z1 curve (glow + horizontal color-winding gradient OR classic green gradient)
+  ctx.strokeStyle = (useWind && app.trackFrame === "z")
+    ? "rgba(255,255,255,0.09)"
+    : "rgba(52,211,153,0.14)";
+  ctx.lineWidth = 8.5;
+  strokeSpline(ctx, spZ, x0, x1);
+
+  if (useWind && app.trackFrame === "z") {
+    ctx.strokeStyle = windingGrad();
+  } else {
+    const g = ctx.createLinearGradient(0, y0, 0, y1);
+    g.addColorStop(0, "#5eead4");
+    g.addColorStop(1, "#22c55e");
+    ctx.strokeStyle = g;
+  }
+  ctx.lineWidth = 2.4;
+  strokeSpline(ctx, spZ, x0, x1);
+
+  // Pinpoint markers ONLY on active epicenter(s) (minimal, non-obstructive)
+  if (useWind) {
+    const trackedReg = app.trackFrame === "a" ? frame.A : app.trackFrame === "b" ? frame.B : frame.Z;
+    for (const n of packet.nodes) {
+      if (n.lastTick === packet.tick && packet.tick > 0) {
+        const px = xs[n.i];
+        const py = yOf(trackedReg[n.i]);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.beginPath(); ctx.arc(px, py, 3.6, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,0.55)";
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(px, py, 6.8, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+  }
+}
+
+function renderStrip(frame, packet) {
+  const nibsEl = $("nibs");
+  const M = frame.A.length;
+  const reg = app.editFrame === "a" ? frame.A : frame.B;
+  $("stripTag").textContent = app.editFrame.toUpperCase();
+  nibsEl.style.gridTemplateColumns = `repeat(${M}, minmax(0, 1fr))`;
+
+  let html = "";
+  for (let i = 0; i < M; i++) {
+    const n = packet.nodes[i];
+    const hex = reg[i].toString(16).toUpperCase();
+    const pow = (M - 1 - i) * 4;
+    const showPow = (M <= 16) || (i % 8 === 0) || (i === M - 1);
+    const col = (app.windColorOn && packet.tick > 0 && n.w !== 0) ? n.hex : "#b7c4d9";
+    html += `<div class="nib-cell" data-i="${i}">`
+      + `<span class="nib-hex" style="color:${col}">${hex}</span>`
+      + `<span class="nib-idx">${i}</span>`
+      + `<span class="nib-pow">${showPow ? `2^${pow}` : ""}</span>`
+      + `</div>`;
+  }
+  nibsEl.innerHTML = html;
+}
+
+function renderMpeVel(packet) {
+  if (!app.showMpe) return;
+  const { ctx, w, h } = prepCanvas(velCanvas);
+  const nodes = packet.nodes;
+  const M = nodes.length;
+  const stepX = w / M;
+  const padT = 8, padB = 9;
+  const plotH = h - padT - padB;
+  const vMin = 78, vMax = 91.5;
+  const yOf = (u) => padT + plotH * (1 - (u - vMin) / (vMax - vMin));
+  const y80 = yOf(U_FLOOR), y90 = yOf(U_PEAK);
+
+  ctx.fillStyle = "#08090c";
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle bar markers (every 16 nibbles = 1 measure)
+  ctx.strokeStyle = "#141922";
+  ctx.lineWidth = 1;
+  for (let i = 16; i < M; i += 16) {
+    const x = i * stepX;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+  }
+
+  // Ceiling 90 (dashed white) & resting 80 (calm green)
+  ctx.strokeStyle = "rgba(255,255,255,0.18)";
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath(); ctx.moveTo(0, y90); ctx.lineTo(w, y90); ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = "rgba(52,211,153,0.32)";
+  ctx.beginPath(); ctx.moveTo(0, y80); ctx.lineTo(w, y80); ctx.stroke();
+
+  for (let i = 0; i < M; i++) {
+    const n = nodes[i];
+    const xc = (i + 0.5) * stepX;
+    const y  = yOf(n.vel);
+    const isEp = (packet.tick > 0 && n.lastTick === packet.tick);
+    if (i === app.hoverIdx) {
+      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      ctx.fillRect(i * stepX, 0, stepX, h);
+    }
+    ctx.strokeStyle = n.hex;
+    ctx.lineWidth = Math.max(1.4, Math.min(3.2, stepX * 0.28));
+    ctx.beginPath(); ctx.moveTo(xc, y80); ctx.lineTo(xc, y); ctx.stroke();
+
+    ctx.fillStyle = n.hex;
+    ctx.beginPath(); ctx.arc(xc, y, isEp ? 2.8 : 1.9, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function renderMiniDial(packet) {
+  const cx = 18, cy = 18, rO = 16, rI = 9.5;
+  const active = new Set(packet.nodes.filter(n => n.w !== 0).map(n => n.spoke));
+  let s = "";
+  for (let k = 0; k < 12; k++) {
+    const a0 = ((k * 30 - 105) * Math.PI) / 180;
+    const a1 = (((k + 1) * 30 - 105) * Math.PI) / 180;
+    const x1 = cx + rO * Math.cos(a0), y1 = cy + rO * Math.sin(a0);
+    const x2 = cx + rO * Math.cos(a1), y2 = cy + rO * Math.sin(a1);
+    const x3 = cx + rI * Math.cos(a1), y3 = cy + rI * Math.sin(a1);
+    const x4 = cx + rI * Math.cos(a0), y4 = cy + rI * Math.sin(a0);
+    const on = active.has(k) || (k === 0 && packet.nodes.some(n => n.w === 0));
+    s += `<path d="M${x1.toFixed(1)},${y1.toFixed(1)} A${rO},${rO} 0 0,1 ${x2.toFixed(1)},${y2.toFixed(1)} L${x3.toFixed(1)},${y3.toFixed(1)} A${rI},${rI} 0 0,0 ${x4.toFixed(1)},${y4.toFixed(1)} Z" fill="${WHEEL[k].hex}" fill-opacity="${on ? 0.9 : 0.16}"/>`;
+  }
+  const rad = ((packet.lockAngle * 30 - 90) * Math.PI) / 180;
+  s += `<circle cx="${cx}" cy="${cy}" r="${rI - 1}" fill="#090b0f"/>`;
+  s += `<line x1="${cx}" y1="${cy}" x2="${(cx + 7 * Math.cos(rad)).toFixed(1)}" y2="${(cy + 7 * Math.sin(rad)).toFixed(1)}" stroke="#34d399" stroke-width="1.4"/>`;
+  $("miniDial").innerHTML = s;
+}
+
+function render() {
+  const frame = curFrame();
+  const packet = evaluateMpePacket(frame, app.trackFrame, app.coolingMode, app.stride);
+  window.__mpePacket = packet;
+
+  const M = frame.A.length;
+  $("widthVal").textContent = `${frame.width} bits · ${M} nibbles`;
+  const sym = OPSYM[frame.binop];
+  $("stageExpr").textContent = `LANE 1 · A ${sym} B → Z1`;
+  $("opSymBadge").textContent = `Z1 = A ${sym} B`;
+
+  renderWave(frame, packet);
+  renderStrip(frame, packet);
+  renderMpeVel(packet);
+  renderMiniDial(packet);
+
+  // MPE rail telemetry
+  $("mpeTick").textContent  = String(packet.tick);
+  $("mpeOct").textContent   = packet.sentinelOctave.toFixed(2);
+  $("mpeQ").textContent     = String(packet.globalFold);
+  $("mpeTheta").textContent = String(packet.lockAngle);
+
+  const cooled = packet.nodes
+    .filter(n => n.lastTick > 0 && n.lastTick < packet.tick)
+    .sort((a, b) => b.lastTick - a.lastTick);
+  if (packet.tick === 0) {
+    $("mpeScaleNote").innerHTML = `all untouched @ <b class="ac">u₀=80</b>`;
+  } else if (cooled.length > 0) {
+    const ref = cooled[0];
+    const mult = (packet.tick / ref.lastTick).toFixed(2);
+    $("mpeScaleNote").innerHTML = `n${ref.i}(t=${ref.lastTick})→<b>${ref.vel.toFixed(2)}</b> vs <b class="inf">90.0</b> · <b class="ac">${mult}×</b>`;
+  } else {
+    $("mpeScaleNote").innerHTML = `epicenter <b class="inf">90.0</b> · floor <b class="ac">80.0</b>`;
+  }
+
+  // Scrubber
+  const maxI = app.history.length - 1;
+  $("scrubSlider").max = String(maxI);
+  $("scrubSlider").value = String(app.cursor);
+  $("scrubMax").textContent = `T = ${app.history[maxI].tick}`;
+
+  // Readout row
+  const { counts, popZ } = computeTruthAndPop(frame.A, frame.B, frame.Z);
+  $("truthBox").innerHTML =
+    `<span>00</span><b>${counts[0]}</b><span>01</span><b>${counts[1]}</b>`
+    + `<span>10</span><b>${counts[2]}</b><span>11</span><b>${counts[3]}</b>`;
+  const hA = nibsToHex(frame.A), hB = nibsToHex(frame.B), hZ = nibsToHex(frame.Z);
+  $("hexA").textContent = hA; $("hexB").textContent = hB; $("hexZ").textContent = hZ;
+  $("popZ").textContent = String(popZ);
+  $("lblA").classList.toggle("active", app.editFrame === "a");
+  $("lblB").classList.toggle("active", app.editFrame === "b");
+  $("editBadge").textContent = `editing ${app.editFrame.toUpperCase()}`;
+  if (document.activeElement !== $("hexEditInput")) {
+    $("hexEditInput").value = app.editFrame === "a" ? hA : hB;
+  }
+
+  // Hover note
+  if (app.hoverIdx >= 0 && app.hoverIdx < M) {
+    const n = packet.nodes[app.hoverIdx];
+    $("hoverInfo").textContent =
+      `${app.trackFrame.toUpperCase()}[${n.i}] hex=${n.v.toString(16).toUpperCase()} · w=${n.w} · t=${n.lastTick} · u=${n.vel.toFixed(2)} · spoke ${n.spoke} (${n.hex})`;
+  } else {
+    $("hoverInfo").textContent = "Hover any nibble on #wave or #mpeVel to inspect";
+  }
+}
+
+// ============================================================================
+// === 4. LFO & INTERACTION WIRING ============================================
+// ============================================================================
+
+function stopLfo() {
+  app.lfoOn = false;
+  if (app.lfoTimer) { clearInterval(app.lfoTimer); app.lfoTimer = null; }
+  $("btnLfo").classList.remove("solid-on");
+}
+
+function startLfo() {
+  stopLfo();
+  app.lfoOn = true;
+  $("btnLfo").classList.add("solid-on");
+  const rate = Number($("lfoRate").value);
+  app.lfoTimer = setInterval(() => {
+    const op = $("lfoOp").value;
+    const target = $("lfoTarget").value;
+    pushHistory(stepFrame(curFrame(), op, target, app.stride));
+    render();
+  }, rate);
+}
+
+$("btnLfo").onclick = () => app.lfoOn ? stopLfo() : startLfo();
+$("lfoRate").onchange = () => { if (app.lfoOn) startLfo(); };
+
+$("widthSlider").oninput = () => resetAll(WIDTHS[Number($("widthSlider").value)]);
+
+$("btnToggleMpe").onclick = () => {
+  app.showMpe = !app.showMpe;
+  $("mpeRail").hidden = !app.showMpe;
+  $("btnToggleMpe").classList.toggle("on", app.showMpe);
+  render();
+};
+$("btnWindingColor").onclick = () => {
+  app.windColorOn = !app.windColorOn;
+  $("btnWindingColor").classList.toggle("on", app.windColorOn);
+  render();
+};
+
+function syncTrackButtons() {
+  $("btnTrackZ").classList.toggle("on", app.trackFrame === "z");
+  $("btnTrackB").classList.toggle("on", app.trackFrame === "b");
+  $("btnTrackA").classList.toggle("on", app.trackFrame === "a");
+}
+$("btnTrackZ").onclick = () => { app.trackFrame = "z"; syncTrackButtons(); render(); };
+$("btnTrackB").onclick = () => { app.trackFrame = "b"; syncTrackButtons(); render(); };
+$("btnTrackA").onclick = () => { app.trackFrame = "a"; syncTrackButtons(); render(); };
+
+$("btnCoolProp").onclick = () => {
+  app.coolingMode = "proportional";
+  $("btnCoolProp").classList.add("on"); $("btnCoolLog").classList.remove("on");
+  render();
+};
+$("btnCoolLog").onclick = () => {
+  app.coolingMode = "log";
+  $("btnCoolLog").classList.add("on"); $("btnCoolProp").classList.remove("on");
+  render();
+};
+$("strideSel").onchange = () => { app.stride = Number($("strideSel").value); render(); };
+
+$("btnUnwind").onclick = () => { stopLfo(); if (app.cursor > 0) { app.cursor--; render(); } };
+$("btnStep1").onclick  = () => { pushHistory(stepFrame(curFrame(), $("lfoOp").value, $("lfoTarget").value, app.stride)); render(); };
+$("btnStep100").onclick = () => {
+  stopLfo();
+  const op = $("lfoOp").value, target = $("lfoTarget").value;
+  for (let k = 0; k < 100; k++) pushHistory(stepFrame(curFrame(), op, target, app.stride));
+  render();
+};
+$("btnResetT0").onclick = () => resetAll(app.width);
+$("btnDockReset").onclick = () => resetAll(app.width);
+$("btnProof500").onclick = run500FoldProof;
+$("btnDemo500").onclick  = run500FoldProof;
+
+$("scrubSlider").oninput = () => {
+  stopLfo();
+  app.cursor = Number($("scrubSlider").value);
+  render();
+};
+
+// Legend & Edit Focus
+function setEditFocus(f) {
+  if (f === "a" || f === "b") app.editFrame = f;
+  if (f === "z") { app.trackFrame = "z"; syncTrackButtons(); }
+  document.querySelectorAll(".leg-item").forEach(el => {
+    el.classList.toggle("focused", el.dataset.focus === f);
+  });
+  $("btnEditA").classList.toggle("on", app.editFrame === "a");
+  $("btnEditB").classList.toggle("on", app.editFrame === "b");
+  render();
+}
+document.querySelectorAll(".leg-item").forEach(el => {
+  el.onclick = () => setEditFocus(el.dataset.focus);
+});
+$("btnEditA").onclick = () => setEditFocus("a");
+$("btnEditB").onclick = () => setEditFocus("b");
+
+$("hexEditInput").onchange = () => {
+  const next = cloneFrame(curFrame());
+  next.tick++;
+  const M = next.A.length;
+  const parsed = hexToNibs($("hexEditInput").value, M);
+  if (app.editFrame === "a") next.A = parsed; else next.B = parsed;
+  const { Z, carries, carryOut } = deriveZ(next.A, next.B, next.binop);
+  next.Z = Z;
+  next.wind.z = updateZWinding(curFrame().Z, Z, carries, carryOut, curFrame().wind.z, next.tick, app.stride, next.binop);
+  pushHistory(next);
+  render();
+};
+
+// Operate & Derive buttons
+document.querySelectorAll("[data-preset]").forEach(btn => {
+  btn.onclick = () => {
+    const next = cloneFrame(curFrame());
+    next.tick++;
+    const p = presetNibbles(btn.dataset.preset, next.A.length);
+    if (app.editFrame === "a") next.A = p; else next.B = p;
+    const { Z, carries, carryOut } = deriveZ(next.A, next.B, next.binop);
+    next.Z = Z;
+    next.wind.z = updateZWinding(curFrame().Z, Z, carries, carryOut, curFrame().wind.z, next.tick, app.stride, next.binop);
+    pushHistory(next);
+    render();
+  };
+});
+
+document.querySelectorAll("[data-op]").forEach(btn => {
+  btn.onclick = () => {
+    pushHistory(stepFrame(curFrame(), btn.dataset.op, app.editFrame, app.stride));
+    render();
+  };
+});
+
+function syncBinopButtons() {
+  document.querySelectorAll("#binopRow button").forEach(b => {
+    b.classList.toggle("on", b.dataset.binop === app.binop);
+  });
+}
+document.querySelectorAll("#binopRow button").forEach(btn => {
+  btn.onclick = () => {
+    app.binop = btn.dataset.binop;
+    syncBinopButtons();
+    const next = cloneFrame(curFrame());
+    next.binop = app.binop;
+    const { Z } = deriveZ(next.A, next.B, app.binop);
+    next.Z = Z;
+    app.history[app.cursor] = next;
+    render();
+  };
+});
+
+// Direct canvas drag & wheel editing on #wave
+function wavePos(e) {
+  const r = waveCanvas.getBoundingClientRect();
+  const pad = getPad();
+  const x0 = pad, x1 = r.width - pad, y0 = 36, y1 = r.height - 26;
+  const M = curFrame().A.length;
+  const idx = Math.floor(((e.clientX - r.left - x0) / (x1 - x0)) * M);
+  const val = Math.round((1 - (e.clientY - r.top - y0) / (y1 - y0)) * 15);
+  return {
+    idx: (idx >= 0 && idx < M) ? idx : -1,
+    val: Math.max(0, Math.min(15, val)),
+  };
+}
+
+waveCanvas.addEventListener("pointerdown", (e) => {
+  const { idx, val } = wavePos(e);
+  if (idx < 0) return;
+  app.dragging = true;
+  waveCanvas.setPointerCapture(e.pointerId);
+  pushHistory(pokeFrameNibble(curFrame(), app.editFrame, idx, val, false, app.stride));
+  render();
+});
+waveCanvas.addEventListener("pointermove", (e) => {
+  const { idx, val } = wavePos(e);
+  if (idx !== app.hoverIdx) { app.hoverIdx = idx; if (!app.dragging) render(); }
+  if (app.dragging && idx >= 0) {
+    const arr = app.editFrame === "a" ? curFrame().A : curFrame().B;
+    if (arr[idx] !== val) {
+      pushHistory(pokeFrameNibble(curFrame(), app.editFrame, idx, val, false, app.stride));
+      render();
+    }
+  }
+});
+waveCanvas.addEventListener("pointerup", () => { app.dragging = false; });
+waveCanvas.addEventListener("mouseleave", () => { app.hoverIdx = -1; render(); });
+waveCanvas.addEventListener("wheel", (e) => {
+  const { idx } = wavePos(e);
+  if (idx < 0) return;
+  e.preventDefault();
+  pushHistory(pokeFrameNibble(curFrame(), app.editFrame, idx, e.deltaY < 0 ? 1 : -1, true, app.stride));
+  render();
+}, { passive: false });
+
+// Hover / click on #mpeVel & #nibs
+velCanvas.addEventListener("mousemove", (e) => {
+  const r = velCanvas.getBoundingClientRect();
+  const M = curFrame().A.length;
+  const idx = Math.min(M - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * M)));
+  if (idx !== app.hoverIdx) { app.hoverIdx = idx; render(); }
+});
+velCanvas.addEventListener("mouseleave", () => { app.hoverIdx = -1; render(); });
+
+$("nibs").addEventListener("wheel", (e) => {
+  const cell = e.target.closest(".nib-cell");
+  if (!cell) return;
+  e.preventDefault();
+  const idx = Number(cell.dataset.i);
+  pushHistory(pokeFrameNibble(curFrame(), app.editFrame, idx, e.deltaY < 0 ? 1 : -1, true, app.stride));
+  render();
+}, { passive: false });
+
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 1600);
+}
+
+$("btnCopyChime").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(window.__mpePacket, null, 2));
+    toast("Copied bitwave-mpe-winding/1.1 JSON!");
+  } catch {
+    toast("See window.__mpePacket in console");
+  }
+};
+
+window.addEventListener("resize", render);
+
+// Boot at 256-bit (64 nibbles) matching Trevor's screenshot!
+resetAll(256);
+if (location.search.includes("demo=500")) run500FoldProof();
+</script>
+</body>
+</html>

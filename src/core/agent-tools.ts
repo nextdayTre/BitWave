@@ -107,6 +107,14 @@ export interface ToolSummary {
   examples: Example[];
 }
 
+export interface RelatedTool {
+  id: string;
+  title: string;
+  relation: string;
+  transport: string;
+  status: "live";
+}
+
 export interface Manifest {
   id: string;
   title: string;
@@ -119,7 +127,7 @@ export interface Manifest {
   tools: ToolSummary[];
   errorCodes: string[];
   invariants: string[];
-  relatedTools: never[];
+  relatedTools: RelatedTool[];
 }
 
 // ---------------------------------------------------------------------------
@@ -536,7 +544,15 @@ export function getManifest(): Manifest {
       "the URL is the UI state and reload reproduces the view",
       "default rendered instrument is unchanged by the agent layer",
     ],
-    relatedTools: [],
+    relatedTools: [
+      {
+        id: "ramanujan-chime",
+        title: "The Ramanujan Chime",
+        relation: "bidirectional register & collapse/attract telemetry loop",
+        transport: "BroadcastChannel('bitwave-feed')",
+        status: "live",
+      },
+    ],
   };
 }
 

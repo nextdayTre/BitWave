@@ -7,9 +7,17 @@
  * Z. Call it on transaction boundaries only (never per animation frame).
  */
 
-import { evaluateAll, createRouting, isDriven, isFreeDriven } from "../core/routing.ts";
+import {
+  evaluateAll,
+  createRouting,
+  isDriven,
+  isFreeDriven,
+  type GraphNode,
+  type NodeDependency,
+} from "../core/routing.ts";
 import { bigToReg, regToBig } from "../core/registers.ts";
-import { evaluateExpression } from "../core/expression.ts";
+import { evaluateExpression, expressionDependencies } from "../core/expression.ts";
+import { APP_LANE_CAP, frameRefFromName, freeFrameKeyFromName } from "../core/lanedefs.ts";
 import type {
   FreeFrame,
   FreeFrameKey,
@@ -104,8 +112,49 @@ function recordExpressionError(name: string, error: unknown): void {
   S.expressionErrors[name] = error instanceof Error ? error.message : "invalid expression";
 }
 
+function nodeForFrameName(name: string): GraphNode | null {
+  const fk = freeFrameKeyFromName(name);
+  if (fk !== null) return S.freeFrames[fk] ? { kind: "free", key: fk } : null;
+  const ref = frameRefFromName(name, APP_LANE_CAP);
+  if (ref && S.lanes[ref.lane]) return { kind: "lane", key: ref.lane };
+  return null;
+}
+
+/** Collect AST-referenced frame dependencies across all live lane and free-frame expressions. */
+function collectExpressionDeps(): NodeDependency[] {
+  const deps: NodeDependency[] = [];
+  for (const laneKey of liveLaneKeys()) {
+    const sl = S.lanes[laneKey];
+    const to: GraphNode = { kind: "lane", key: laneKey };
+    for (const frame of ["a", "b"] as const) {
+      const text = sl.expressions[frame];
+      if (text.trim() === "") continue;
+      for (const refName of expressionDependencies(text)) {
+        const from = nodeForFrameName(refName);
+        if (from) deps.push({ from, to });
+      }
+    }
+  }
+  for (const freeKey of liveFreeFrameKeys()) {
+    const ff = S.freeFrames[freeKey];
+    if (ff.expression.trim() === "") continue;
+    const to: GraphNode = { kind: "free", key: freeKey };
+    for (const refName of expressionDependencies(ff.expression)) {
+      const from = nodeForFrameName(refName);
+      if (from) deps.push({ from, to });
+    }
+  }
+  return deps;
+}
+
 /** Apply one lane operand expression source, if present. */
-function applyExpression(laneKey: LaneKey, frame: OperandKey, lanes: LaneMap, N: number): void {
+function applyExpression(
+  laneKey: LaneKey,
+  frame: OperandKey,
+  lanes: LaneMap,
+  N: number,
+  freeFrames?: FreeFrameMap,
+): void {
   const sl = S.lanes[laneKey];
   const text = sl.expressions[frame];
   if (text.trim() === "") return;
@@ -114,8 +163,15 @@ function applyExpression(laneKey: LaneKey, frame: OperandKey, lanes: LaneMap, N:
   try {
     const value = evaluateExpression(text, {
       width: N,
-      frames: frameWords(lanes, N),
+      frames: frameWords(lanes, N, freeFrames),
       log: lastLog() ?? undefined,
+      tick: S.lfo.t,
+      chime: {
+        lambda: S.chime.lambda,
+        kappa: S.chime.kappa,
+        sigma: S.chime.sigma,
+        xi: S.chime.xi,
+      },
     });
     bigToReg(value, reg.bits, N);
   } catch (error) {
@@ -139,6 +195,13 @@ function applyFreeExpression(
       width: N,
       frames: frameWords(lanes, N, freeFrames),
       log: lastLog() ?? undefined,
+      tick: S.lfo.t,
+      chime: {
+        lambda: S.chime.lambda,
+        kappa: S.chime.kappa,
+        sigma: S.chime.sigma,
+        xi: S.chime.xi,
+      },
     });
     bigToReg(value, ff.reg.bits, N);
   } catch (error) {
@@ -151,7 +214,18 @@ export function evaluate(instant = false): void {
   S.expressionErrors = {};
   const lanes = coreLanes();
   const freeFrames = coreFreeFrames();
-  evaluateAll(routing, lanes, S.N, { applyExpression, applyFreeExpression }, freeFrames);
+  const extraDeps = collectExpressionDeps();
+  evaluateAll(
+    routing,
+    lanes,
+    S.N,
+    {
+      applyExpression: (laneKey, frame, lMap, n) => applyExpression(laneKey, frame, lMap, n, freeFrames),
+      applyFreeExpression,
+      extraDeps,
+    },
+    freeFrames,
+  );
   for (const key of liveLaneKeys()) {
     const sl = S.lanes[key];
     if (isDriven(routing, key, "a") || sl.expressions.a.trim() !== "") syncTarget(sl.A, instant);

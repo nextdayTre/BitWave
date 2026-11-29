@@ -33,6 +33,14 @@
       (`A far`/`B far`, independent per pane) and its own `copy to…` menu; the
       truth table is a collapsible disclosure in the readout row, present in
       every view with its header always visible
+    · D56 header placement (author note 2026-11-29): the curated `presets…`
+      menu moves from `01 // SOURCE` into the top bar, between the
+      brand/tagline and the width slider, so it is available as a global
+      instrument picker; the preset documents and menu contract are unchanged
+    · D57: the opener is presented as a demo CTA (accent play chip + uppercase
+      label + disclosure caret) because presets are the tool's guided
+      introduction to LFO / expression modulations; choosing one still loads a
+      patch and drives the existing controls rather than moving them
     · F4 accessibility: every operand nibble is a focusable spinbutton (keyboard
       editing), the canvas has a live text alternative, there is one polite live
       region for committed changes, reduced motion is honoured and targets are
@@ -61,10 +69,24 @@
     </div>
     <p>registers as waveforms — every nibble is a sample</p>
   </div>
-  <div class="sizer">
-    <label for="size">width</label>
-    <input id="size" type="range" min="0" max="5" step="1" value="3" aria-label="Register width in bits" />
-    <output id="sizeOut" for="size">64 bits · 16 nibbles</output>
+  <!-- D56/D57: the curated presets menu is a global instrument control. It sits
+       in the top bar between the brand/tagline and the width slider and is
+       styled as a demo CTA (play chip + accent pill): choosing a preset loads a
+       pre-programmed LFO / expression patch and drives the controls below. -->
+  <div class="header-mid">
+    <button class="op presets-cta" id="presetsBtn" type="button" aria-haspopup="menu" aria-expanded="false"
+            title="Preset demos — load a pre-programmed LFO / expression modulation patch and drive the controls below">
+      <span class="presets-play" aria-hidden="true">
+        <svg viewBox="0 0 10 10" focusable="false"><path d="M3 2.1 8.2 5 3 7.9Z" /></svg>
+      </span>
+      <span class="presets-word">presets</span>
+      <span class="presets-caret" aria-hidden="true">▾</span>
+    </button>
+    <div class="sizer">
+      <label for="size">width</label>
+      <input id="size" type="range" min="0" max="5" step="1" value="3" aria-label="Register width in bits" />
+      <output id="sizeOut" for="size">64 bits · 16 nibbles</output>
+    </div>
   </div>
   <!-- D47: the wave-view control lives in the top bar (VIEW + 3D), immediately
        left of the help `?`; the bottom VIEW row is gone. Same id, pressed state,
@@ -101,6 +123,42 @@
     </div>
     <div class="fp-foot">
       <span id="sourcesStatus" role="status" aria-live="polite">one source per input</span>
+    </div>
+  </aside>
+
+  <aside class="chime-panel" id="chimePanel" hidden aria-label="Ramanujan Chime live link">
+    <div class="fp-head">
+      <h2 class="fp-title">chime link · bitwave-feed</h2>
+      <button class="op" id="chimeClose" type="button" aria-label="× close chime link" title="Close (Esc)">×</button>
+    </div>
+    <div class="chime-body">
+      <p class="chime-origin" id="chimeOrigin" hidden></p>
+      <div class="chime-section">
+        <div class="chime-sec-head">receive · chime → bitwave</div>
+        <div class="chime-row">
+          <button class="op" id="chimeRxBtn" type="button" aria-pressed="false">RX off</button>
+          <label class="chime-inline" for="chimeTargetSel">target</label>
+          <select id="chimeTargetSel" aria-label="Chime receive target frame"></select>
+        </div>
+        <div class="chime-row">
+          <label class="chime-check"><input type="checkbox" id="chimeAutoWidth" checked /> follow width (×2b)</label>
+        </div>
+        <div class="chime-meta" id="chimeTelemetry">waiting for bitwave-chime-out · λ=0.00 κ=0.00</div>
+      </div>
+      <div class="chime-section">
+        <div class="chime-sec-head">transmit · bitwave → chime</div>
+        <div class="chime-row">
+          <button class="op accent" id="chimeSendBtn" type="button">send now</button>
+          <button class="op" id="chimeTxBtn" type="button" aria-pressed="false">auto TX off</button>
+        </div>
+        <div class="chime-row">
+          <label class="chime-inline" for="chimeTxSourceSel">source</label>
+          <select id="chimeTxSourceSel" aria-label="Chime transmit source frame"></select>
+        </div>
+      </div>
+    </div>
+    <div class="fp-foot">
+      <span id="chimeStatus" role="status" aria-live="polite">dormant · 0 rx · 0 tx</span>
     </div>
   </aside>
 
@@ -193,7 +251,6 @@
     <button class="op" id="csvBtn" title="Import a CSV or TSV of examples">import csv</button>
     <input type="file" id="csvFile" accept=".csv,.tsv,text/csv,text/plain" hidden />
     <button class="op" id="demoBtn" title="Load the embedded 8-row demo dataset">demo</button>
-    <button class="op" id="presetsBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Load a curated analytical / LFO modulation preset patch">presets…</button>
     <button class="op" id="projectBtn" aria-haspopup="menu" aria-expanded="false" title="Save, open or reset the project document">project…</button>
     <input type="file" id="projectFile" accept=".bitwave,.json,application/json" hidden />
     <div class="seg" id="stepSeg" role="group" aria-label="example stepper">
@@ -211,6 +268,8 @@
             title="Record every settled update into an in-memory log (not saved in the project)">record</button>
     <span class="excount" id="recordCount" aria-live="polite">0 rows</span>
     <button class="op" id="exportLogBtn" type="button" title="Download the recorded log as CSV" disabled>export log</button>
+    <button class="op" id="chimeBtn" type="button" aria-expanded="false" aria-controls="chimePanel"
+            title="Live bidirectional link with The Ramanujan Chime (BroadcastChannel)">chime</button>
     <span id="csvStatus" class="src-status" role="status" aria-live="polite" aria-atomic="true">no dataset loaded</span>
   </div>
 
@@ -268,6 +327,7 @@
       <option value="rotccw">rot ↺</option>
       <option value="slide">slide ⇄</option>
       <option value="csvStep">step ⏭</option>
+      <option value="clock">clock ⏱</option>
     </select>
     <select id="lfoRate" aria-label="LFO rate">
       <option value="1">1/s</option>

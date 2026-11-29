@@ -77,10 +77,12 @@ import { createAgentPanel } from "./ui/agent-panel.js";
 import { createAgentBridge } from "./agent/bridge.js";
 import { createProjectMenu } from "./ui/project-menu.js";
 import { createPresetsMenu } from "./ui/presets-menu.js";
+import { createChimePanel } from "./ui/chime-panel.js";
 import { PATCH_PRESETS } from "./core/presets.ts";
 import { setObservationStatus } from "./io/observations.js";
 import { createAutosave } from "./io/autosave.js";
 import { createShareUrl } from "./io/share-url.js";
+import { createChimeLink } from "./io/chime-link.js";
 import { downloadProject, readProjectFile } from "./io/project-file.js";
 import { applyProject, captureProject, rememberUnknownFields } from "./state/project-bridge.ts";
 import { evalSpline } from "./core/spline.ts";
@@ -294,7 +296,7 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
     store.patch(() => {
       const ff = curFreeFrame();
       if (S.drag < 0) {
-        controls.lfoStop();
+        if (S.lfo.mode !== "clock") controls.lfoStop();
         const j = nearestNibble(px);
         if (j < 0) return;
         S.drag = j;
@@ -394,7 +396,7 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
     }
     if (!activeEditable()) return;   // Z is derived — never editable
     if (isFocusDriven()) return;    // a routed input has no local edit
-    controls.lfoStop();
+    if (S.lfo.mode !== "clock") controls.lfoStop();
     store.patch(() => {
       const j = toggleBit(activeReg(), Number(bit.dataset.b));
       evaluate();
@@ -436,7 +438,7 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
     if (next < 0 || next > 15) return;          // clamped 0–F, no wrap
 
     if (nibValue(reg, j) === next) return;
-    controls.lfoStop();
+    if (S.lfo.mode !== "clock") controls.lfoStop();
     store.patch(() => {
       setNibble(reg, j, next);
       evaluate();
@@ -458,7 +460,7 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
     if (!Number.isInteger(j)) return;
 
     e.preventDefault();
-    controls.lfoStop();
+    if (S.lfo.mode !== "clock") controls.lfoStop();
     store.patch(() => {
       const reg = activeReg();
       const current = nibValue(reg, j);
@@ -1055,9 +1057,32 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
     updateReadouts,
   });
 
-  /* The frames view is a stage mode; a transient source panel must not float
+  /* D55: bidirectional Ramanujan Chime link over BroadcastChannel('bitwave-feed').
+     Dormant on boot; auto-targets F1 on inbound RX and guards against echo loops. */
+  const chimeLink = createChimeLink({
+    store,
+    resizeRegister,
+    setSize: (index) => controls.setSize(index),
+    lfoStop: (...args) => controls.lfoStop(...args),
+    syncEditUi: (...args) => controls.syncEditUi(...args),
+    syncViewUi,
+    renderStrip,
+    updateReadouts,
+    renderSources: () => { if (sources.isOpen()) sources.render(); },
+    setStatus: (text, isError) => setSourceStatus(text, isError),
+    announce: (text) => liveStatus.say(text),
+  });
+  const chimePanel = createChimePanel({ chimeLink });
+  store.subscribe(() => {
+    if (chimePanel.isOpen()) chimePanel.render();
+  });
+
+  /* The frames view is a stage mode; transient source/chime panels must not float
      over the card grid (D42). */
-  document.getElementById("framesBtn").addEventListener("click", () => sources.close(false));
+  document.getElementById("framesBtn").addEventListener("click", () => {
+    sources.close(false);
+    chimePanel.close(false);
+  });
 
   /* DAW-style record (EXTERNAL-ROUTING §3): one row per settled transaction,
      in memory only. Subscribed before the agent bridge installs, so
@@ -1406,6 +1431,7 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
       stopRecording: () => recordUi.stop(),
       skipRecordSnapshot: () => recordUi.skipNextSnapshot(),
       readLog,
+      chimeLink,
     });
     bridge.install();
     agentPanel = createAgentPanel({ root: document.querySelector('[data-agent-panel="agent"]') });

@@ -54,7 +54,7 @@ function loadAndPrime(id: string): void {
 }
 
 test("PATCH_PRESETS metadata is unique, deterministic and schema-5 valid", () => {
-  assert.equal(PATCH_PRESETS.length, 10);
+  assert.equal(PATCH_PRESETS.length, 17);
   const ids = new Set<string>();
   for (const preset of PATCH_PRESETS) {
     assert.ok(!ids.has(preset.id), `duplicate id: ${preset.id}`);
@@ -190,4 +190,127 @@ test("bitcrush-tdm reconstructs exact A from 2-bit quantize + error and interlea
   assert.equal(z3, regToBig(S.lanes["1"].A.bits, S.N) ^ regToBig(S.lanes["1"].B.bits, S.N));
   assert.notEqual(toHex(S.lanes["3"].A.bits, S.N), aHex);
   assert.notEqual(toHex(S.lanes["3"].A.bits, S.N), bHex);
+});
+
+test("chime-twins derives Q90, conjugate P-bar, antipodal -P, Syzygy and Even Trace in one pass", () => {
+  loadAndPrime("chime-twins");
+  const f1 = toHex(S.freeFrames["1"].reg.bits, S.N);
+  const f2 = toHex(S.freeFrames["2"].reg.bits, S.N);
+  const f3 = toHex(S.freeFrames["3"].reg.bits, S.N);
+  const f4 = toHex(S.freeFrames["4"].reg.bits, S.N);
+  assert.equal(S.freeFrames["1"].label, "chime");
+  assert.equal(f2, f1.slice(-4) + f1.slice(0, -4), "F2 is 90-degree quarter rotation");
+  assert.equal(f3, [...f1].reverse().join(""), "F3 is nibble palindrome mirror");
+  assert.equal(toHex(S.lanes["1"].A.bits, S.N), f1);
+  assert.equal(toHex(S.lanes["1"].B.bits, S.N), f4);
+  assert.equal(toHex(S.lanes["2"].B.bits, S.N), f3);
+});
+
+test("cyclic-collapse-lfo modulates collapse & quadrature attract from F2 as clock t steps", () => {
+  loadAndPrime("cyclic-collapse-lfo");
+  assert.equal(S.lfo.mode, "clock");
+  assert.equal(S.activeFree, "3");
+  S.lfo.t = 4; // F2 sine peak = 0xF -> tap = 1 -> collapse produces 8888...
+  evaluate(true);
+  assert.equal(toHex(S.freeFrames["3"].reg.bits, S.N), "8888888888888888");
+  S.lfo.t = 12; // F2 sine trough = 0x0 -> tap = 0 -> collapse preserves F1
+  evaluate(true);
+  assert.equal(toHex(S.freeFrames["3"].reg.bits, S.N), toHex(S.freeFrames["1"].reg.bits, S.N));
+  S.lfo.t = 0;
+});
+
+test("hollow-cavity-gate isolates shell-flipped nibbles in Z1 as F2 sweeps eta", () => {
+  loadAndPrime("hollow-cavity-gate");
+  assert.equal(S.lfo.mode, "clock");
+  // At t = 0, F2[0] = 0 -> eta = 0 -> every non-8 nibble flips, so Z1 has only 0 and F nibbles
+  const z0 = toHex(S.lanes["1"].Z.bits, S.N);
+  assert.match(z0, /^[0F]{16}$/);
+  assert.ok(z0.includes("F"));
+  // At t = 15, sawUp peak = 0xF -> eta = 1 -> all nibbles inside cavity -> Z1 === 0
+  S.lfo.t = 15;
+  evaluate(true);
+  assert.equal(toHex(S.lanes["1"].Z.bits, S.N), "0000000000000000");
+  S.lfo.t = 0;
+});
+
+test("seed-derivative-ladder builds the Z4 cyclic phase ladder, nodal masks and Gray edge spike", () => {
+  loadAndPrime("seed-derivative-ladder");
+  assert.equal(S.N, 64);
+  assert.equal(S.freeFrames["1"].label, "chime");
+  const f1 = toHex(S.freeFrames["1"].reg.bits, S.N);
+  const f2 = toHex(S.freeFrames["2"].reg.bits, S.N);
+  const f3 = toHex(S.freeFrames["3"].reg.bits, S.N);
+  const f4 = toHex(S.freeFrames["4"].reg.bits, S.N);
+  const f5 = toHex(S.freeFrames["5"].reg.bits, S.N);
+  assert.equal(f1, "8ADEFEDA85210125");
+  assert.equal(f2, "FEDA852101258ADE");
+  assert.equal(f3, "852101258ADEFEDA");
+  assert.equal(f4, "01258ADEFEDA8521");
+  assert.equal(f5, "27311372D731137D");
+  assert.equal(toHex(rotateLeft(S.freeFrames["4"].reg.bits, S.N, S.N / 4), S.N), f1, "4th rung closes cyclically onto F1");
+  assert.equal(toHex(S.lanes["1"].Z.bits, S.N), "0FFFFFFF0FFFFFFF", "0th xor 2nd yields 0-degree and infinity nodes");
+  assert.equal(toHex(S.lanes["2"].Z.bits, S.N), "FFFF0FFFFFFF0FFF", "1st xor 3rd yields 90-degree quadrature nodes");
+  assert.equal(
+    regToBig(S.lanes["3"].Z.bits, S.N),
+    regToBig(S.freeFrames["1"].reg.bits, S.N) ^ regToBig(S.freeFrames["2"].reg.bits, S.N),
+  );
+});
+
+test("just-seed-multitudes contrasts (t+1)*R carry wavefold against seed(2) and JI 3:2", () => {
+  loadAndPrime("just-seed-multitudes");
+  assert.equal(S.N, 64);
+  assert.equal(S.lfo.mode, "clock");
+  assert.equal(toHex(S.freeFrames["1"].reg.bits, S.N), "8ADEFEDA85210125");
+  // At t = 0, (t+1)*F1 === F1 -> Z1 = 0
+  assert.equal(toHex(S.lanes["1"].Z.bits, S.N), "0000000000000000");
+  // At t = 1, (t+1)*F1 === 2*R mod 2^64 = 15BDFDB50A42024A
+  S.lfo.t = 1;
+  evaluate(true);
+  assert.equal(toHex(S.freeFrames["2"].reg.bits, S.N), "15BDFDB50A42024A");
+  assert.equal(toHex(S.freeFrames["3"].reg.bits, S.N), "8DFD82028DFD8202");
+  assert.equal(toHex(S.freeFrames["4"].reg.bits, S.N), "CFFFFFFFC8320238");
+  S.lfo.t = 0;
+});
+
+test("bit-reversal-prism mirrors the 64-bit index and follows the rotating carrier", () => {
+  loadAndPrime("bit-reversal-prism");
+  assert.equal(S.N, 64);
+  assert.equal(S.view3d, true);
+  assert.equal(toHex(S.lanes["1"].A.bits, S.N), "8ADEFEDA85210125");
+  assert.equal(toHex(S.lanes["1"].B.bits, S.N), "A48084A15B7F7B51", "B should be the bit-reversed A");
+  assert.equal(toHex(S.lanes["1"].Z.bits, S.N), "2E5E7A7BDE5E7A74", "Z1 should be A xor rev(A)");
+  assert.equal(toHex(S.lanes["2"].Z.bits, S.N), "52101258ADEFEDA8", "Z2 should be the nibble-order mirror");
+
+  /* The defining property, independent of the golden hex: reverse A's bits. */
+  let x = regToBig(S.lanes["1"].A.bits, S.N);
+  let reversed = 0n;
+  for (let i = 0; i < S.N; i += 1) {
+    reversed = (reversed << 1n) | (x & 1n);
+    x >>= 1n;
+  }
+  assert.equal(regToBig(S.lanes["1"].B.bits, S.N), reversed);
+});
+
+test("vector-wavetable-orbit walks the four corner waves in quadrature", () => {
+  loadAndPrime("vector-wavetable-orbit");
+  assert.equal(S.N, 64);
+  assert.equal(S.lfo.mode, "clock");
+  assert.equal(toHex(S.freeFrames["6"].reg.bits, S.N), "1346789BBB998988");
+  assert.equal(toHex(S.freeFrames["7"].reg.bits, S.N), "789BBB9989881346");
+  assert.equal(
+    toHex(rotateLeft(S.freeFrames["6"].reg.bits, S.N, S.N / 4), S.N),
+    toHex(S.freeFrames["7"].reg.bits, S.N),
+    "F7 should be the 90-degree rotation of F6",
+  );
+  /* The lane operands are the routed morph + quadrature. */
+  assert.equal(toHex(S.lanes["1"].A.bits, S.N), "1346789BBB998988");
+  assert.equal(toHex(S.lanes["1"].B.bits, S.N), "789BBB9989881346");
+
+  /* A quarter-cycle later the pointer is at the next edge of the morph square. */
+  S.lfo.t = 4;
+  evaluate(true);
+  assert.equal(toHex(S.freeFrames["6"].reg.bits, S.N), "8899AABB55566677");
+  assert.equal(toHex(S.lanes["1"].A.bits, S.N), "8899AABB55566677");
+  S.lfo.t = 0;
+  evaluate(true);
 });

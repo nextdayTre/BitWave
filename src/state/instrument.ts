@@ -184,6 +184,32 @@ export interface LfoState {
   base: (Record<string, { a: number[]; b: number[] }> & { free?: Record<string, number[]> }) | null;
 }
 
+/**
+ * Transient bidirectional Ramanujan Chime link state (`BroadcastChannel('bitwave-feed')`).
+ * Dormant by default so boot state, `.bitwave` files, `#bw=` links and default pixels stay
+ * untouched. Live `lambda` / `kappa` telemetry is readable in expressions as `chime.lambda`
+ * and `chime.kappa`.
+ */
+export interface ChimeLinkState {
+  rx: boolean;
+  tx: boolean;
+  /** "auto" (dedicated F1) | "focus" | global frame name ("F1".."F16", "A".."P"). */
+  target: string;
+  /** "focus" | global frame name ("F1".."F16", "A".."P", "Z1".."Z8"). */
+  txSource: string;
+  autoWidth: boolean;
+  rxCount: number;
+  txCount: number;
+  lastHex: string | null;
+  lastWidth: number | null;
+  preset: number | null;
+  lambda: number;
+  kappa: number;
+  sigma: number;
+  xi: number;
+  contact: boolean;
+}
+
 export interface Instrument {
   N: number;
   /** Lane map keyed by the stable lane key ("1".."13"), never by position. */
@@ -214,6 +240,7 @@ export interface Instrument {
   lfo: LfoState;
   lfoAcc: number;
   record: RecordState;
+  chime: ChimeLinkState;
   /**
    * D53: evaluation errors per global frame name (`"F3"`, `"A"`, …), rebuilt by
    * every clocked pass. A frame with an entry keeps its last settled bits, so
@@ -298,6 +325,23 @@ export const S: Instrument = {
   lfo: { on: false, mode: "rotcw", rate: 4, t: 0, base: null },
   lfoAcc: 0,
   record: { on: false, rows: [], nextStep: 1 },
+  chime: {
+    rx: false,
+    tx: false,
+    target: "auto",
+    txSource: "focus",
+    autoWidth: true,
+    rxCount: 0,
+    txCount: 0,
+    lastHex: null,
+    lastWidth: null,
+    preset: null,
+    lambda: 0,
+    kappa: 0,
+    sigma: 0,
+    xi: 1,
+    contact: false,
+  },
   expressionErrors: {},
   drag: -1,
   hoverReg: null,

@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BitWave Spike — Silent MPE &amp; Color-Winding (v1.1)</title>
+<style>
+  :root {
+    --bg:           #08090c;
+    --surface:      #0a0c10;
+    --panel:        #0d1015;
+    --panel-hi:     #12161d;
+    --line:         #1b212b;
+    --line-soft:    #141920;
+    --line-hi:      #2a3341;
+    --text:         #e8edf5;
+    --dim:          #67728a;
+    --dimmer:       #3f4859;
+    --accent:       #34d399;
+    --accent-soft:  rgba(52, 211, 153, 0.10);
+    --accent-border:rgba(52, 211, 153, 0.38);
+    --inf:          #f5b544;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    max-width: 1280px; margin: 0 auto; padding: 14px 18px 24px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap;
+    padding-bottom: 10px; border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand h1 {
+    margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0.04em;
+    text-transform: uppercase; color: var(--text);
+  }
+  .brand .tag {
+    font-family: var(--mono); font-size: 11px; color: var(--accent);
+    border: 1px solid var(--accent-border); background: var(--accent-soft);
+    padding: 1px 6px; border-radius: 3px;
+  }
+  .brand .sub { font-size: 12px; color: var(--dim); }
+
+  .presets { display: flex; gap: 6px; flex-wrap: wrap; }
+
+  button, select {
+    font-family: var(--mono); font-size: 11.5px;
+    background: var(--panel); color: var(--text);
+    border: 1px solid var(--line-hi); border-radius: 4px;
+    padding: 5px 9px; cursor: pointer;
+    transition: border-color 120ms, background 120ms, color 120ms;
+  }
+  button:hover, select:hover { border-color: var(--accent-border); background: var(--panel-hi); }
+  button:active { transform: translateY(0.5px); }
+  button.primary {
+    border-color: var(--accent-border); color: var(--accent);
+    background: var(--accent-soft);
+  }
+  button.active {
+    border-color: var(--accent); color: #08090c; background: var(--accent);
+    font-weight: 600;
+  }
+  button.warn { border-color: rgba(245, 181, 68, 0.4); color: var(--inf); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  /* Telemetry Strip */
+  .telemetry {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+    gap: 8px;
+  }
+  .stat {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 5px; padding: 7px 10px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .stat .k {
+    font-family: var(--mono); font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.06em; color: var(--dim);
+  }
+  .stat .v {
+    font-family: var(--mono); font-size: 14px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .stat .v.accent { color: var(--accent); }
+  .stat .v.inf { color: var(--inf); }
+
+  /* Main Stage Grid */
+  .stage-grid {
+    display: grid; grid-template-columns: 1fr 224px; gap: 12px;
+    align-items: stretch;
+  }
+  @media (max-width: 900px) {
+    .stage-grid { grid-template-columns: 1fr; }
+  }
+
+  .viewport-card, .dial-card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 6px; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 7px 12px;
+    border-bottom: 1px solid var(--line-soft); background: var(--panel);
+    font-family: var(--mono); font-size: 11px; color: var(--dim);
+  }
+  .card-head strong { color: var(--text); font-weight: 600; }
+  .hover-readout {
+    color: var(--text); font-size: 11px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .canvas-wrap {
+    position: relative; padding: 10px 12px 6px;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  canvas {
+    width: 100%; display: block; border-radius: 3px;
+    background: var(--bg);
+    cursor: crosshair;
+  }
+  #waveCanvas { height: 220px; }
+  #velCanvas  { height: 116px; }
+
+  .lane-label {
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--mono); font-size: 10px; color: var(--dim);
+    padding: 0 2px;
+  }
+
+  /* Register Hex Bar */
+  .hex-strip {
+    padding: 6px 12px 9px; border-top: 1px solid var(--line-soft);
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap;
+    font-family: var(--mono); font-size: 11.5px;
+  }
+  .hex-word {
+    color: var(--text); letter-spacing: 0.06em; word-break: break-all;
+  }
+  .ratio-proof {
+    font-size: 11px; color: var(--dim);
+  }
+  .ratio-proof span { color: var(--accent); }
+
+  /* Combination Lock Dial */
+  .dial-body {
+    padding: 12px; display: flex; flex-direction: column;
+    align-items: center; gap: 10px; flex: 1; justify-content: space-between;
+  }
+  #dialSvg { width: 184px; height: 184px; display: block; }
+  .dial-legend {
+    width: 100%; display: flex; flex-direction: column; gap: 4px;
+    font-family: var(--mono); font-size: 10.5px; color: var(--dim);
+    border-top: 1px solid var(--line-soft); padding-top: 8px;
+  }
+  .legend-row { display: flex; align-items: center; gap: 7px; }
+  .swatch {
+    width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0;
+    border: 1px solid rgba(255,255,255,0.18);
+  }
+
+  /* Timeline Scrubber */
+  .timeline-card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; padding: 10px 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .timeline-top {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap;
+  }
+  .step-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .scrub-row {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 10px;
+    align-items: center; font-family: var(--mono); font-size: 11px; color: var(--dim);
+  }
+  input[type="range"] {
+    width: 100%; accent-color: var(--accent); cursor: pointer;
+    margin: 0;
+  }
+
+  /* Control Dock */
+  .dock {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+  }
+  .module {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; padding: 9px 11px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .mod-title {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--dim);
+    display: flex; justify-content: space-between;
+  }
+  .mod-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .mod-row label {
+    font-family: var(--mono); font-size: 11px; color: var(--dim);
+  }
+  .seg { display: inline-flex; border: 1px solid var(--line-hi); border-radius: 4px; overflow: hidden; }
+  .seg button {
+    border: 0; border-radius: 0; padding: 4px 8px;
+    border-right: 1px solid var(--line-hi);
+  }
+  .seg button:last-child { border-right: 0; }
+
+  /* Handoff JSON Drawer */
+  details.handoff {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 12px;
+  }
+  details.handoff summary {
+    cursor: pointer; font-family: var(--mono); font-size: 11px;
+    color: var(--dim); list-style: none;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  details.handoff summary::-webkit-details-marker { display: none; }
+  pre#jsonOut {
+    margin: 10px 0 0; padding: 10px; max-height: 240px; overflow: auto;
+    background: var(--bg); border: 1px solid var(--line-soft); border-radius: 4px;
+    font-family: var(--mono); font-size: 11px; color: #b7c4d9; line-height: 1.45;
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="brand">
+      <h1>BitWave // Silent MPE &amp; Color-Winding</h1>
+      <span class="tag">SPIKE v1.1</span>
+      <span class="sub">u₀=80 untouched · u_peak=90 epicenter · pinpoint minimal</span>
+    </div>
+    <div class="presets">
+      <button id="preset64" class="primary">64-bit Default Sine</button>
+      <button id="preset500" class="warn">500-Fold Scale Proof (5:1)</button>
+      <button id="preset256">256-bit 4-Bar DAW</button>
+      <button id="btnReset">Reset T₀</button>
+    </div>
+  </header>
+
+  <section class="telemetry">
+    <div class="stat">
+      <span class="k">Global Tick T</span>
+      <span class="v accent" id="statTick">0</span>
+    </div>
+    <div class="stat">
+      <span class="k">Sentinel Octave <span style="text-transform:none">σ</span>_T</span>
+      <span class="v" id="statOctave">0.000</span>
+    </div>
+    <div class="stat">
+      <span class="k">Global Carry q / Dial Θ</span>
+      <span class="v" id="statCarry">q=0 · Θ=0</span>
+    </div>
+    <div class="stat">
+      <span class="k">Active Epicenter</span>
+      <span class="v" id="statEpicenter">— (all T₀)</span>
+    </div>
+    <div class="stat">
+      <span class="k">Folded / Untouched</span>
+      <span class="v" id="statCounts">0 / 16</span>
+    </div>
+  </section>
+
+  <section class="stage-grid">
+    <div class="viewport-card">
+      <div class="card-head">
+        <strong>WAVEFORM + MPE VELOCITY</strong>
+        <span class="hover-readout" id="hoverReadout">Click or wheel any nibble to poke (+1 / -1) · scrub timeline to unwind</span>
+      </div>
+      <div class="canvas-wrap">
+        <div class="lane-label">
+          <span>REGISTER WAVETABLE (nibbles 0x0–0xF)</span>
+          <span id="widthLabel">64-bit · 16 nibbles (1 bar × 16ths)</span>
+        </div>
+        <canvas id="waveCanvas"></canvas>
+
+        <div class="lane-label" style="margin-top:4px;">
+          <span>SILENT MPE VELOCITY LANE (pinned u₀=80 untouched · u_peak=90 epicenter)</span>
+          <span id="modeReadout">mode: proportional (t_i / T)</span>
+        </div>
+        <canvas id="velCanvas"></canvas>
+      </div>
+      <div class="hex-strip">
+        <span class="hex-word" id="hexWord">8ADEFEDA85210125</span>
+        <span class="ratio-proof" id="ratioProof">Untouched T₀ — all velocities pinned at <span>80.0</span></span>
+      </div>
+    </div>
+
+    <div class="dial-card">
+      <div class="card-head">
+        <strong>12-SPOKE LOCK</strong>
+        <span id="strideBadge">S=7 (Fifths)</span>
+      </div>
+      <div class="dial-body">
+        <svg id="dialSvg" viewBox="0 0 200 200" aria-label="12-spoke color wheel"></svg>
+        <div class="dial-legend">
+          <div class="legend-row"><span class="swatch" style="background:#ffffff"></span><span>u = 90 · Active epicenter</span></div>
+          <div class="legend-row"><span class="swatch" style="background:#fb9d85"></span><span>80 &lt; u &lt; 90 · Cooled ratio</span></div>
+          <div class="legend-row"><span class="swatch" style="background:#fa5c38"></span><span>u → 80⁺ · Settled fold spoke</span></div>
+          <div class="legend-row"><span class="swatch" style="background:#34d399"></span><span>u = 80 · Untouched T₀</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="timeline-card">
+    <div class="timeline-top">
+      <div class="step-group">
+        <button id="btnUnwind1">← Unwind 1</button>
+        <button id="btnPlay">▶ Play</button>
+        <button id="btnStep1" class="primary">+1 Fold</button>
+        <button id="btnStep10">+10</button>
+        <button id="btnStep100">+100</button>
+        <button id="btnStep500">+500</button>
+        <button id="btnNot">NOT (+180°)</button>
+        <button id="btnRol">ROL 4</button>
+      </div>
+      <div class="step-group">
+        <label style="font-family:var(--mono);font-size:11px;color:var(--dim);">
+          Rule:
+          <select id="ruleSelect">
+            <option value="stagger" selected>Staggered Multi-Nibble Add</option>
+            <option value="golden">Golden Stride (+0x9E37…)</option>
+            <option value="counter">Binary Carry Ripple (+1 LSB)</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <div class="scrub-row">
+      <span>T₀ (0)</span>
+      <input type="range" id="timelineSlider" min="0" max="0" value="0" />
+      <span id="timelineMax">T = 0</span>
+    </div>
+  </section>
+
+  <section class="dock">
+    <div class="module">
+      <div class="mod-title"><span>01 // COOLING LAW</span><span>u₀=80 · u_peak=90</span></div>
+      <div class="mod-row">
+        <div class="seg" id="coolingSeg">
+          <button data-mode="proportional" class="active">Proportional (t/T)</button>
+          <button data-mode="log">Log / dB (log₂)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="module">
+      <div class="mod-title"><span>02 // COMBINATION-LOCK STRIDE</span><span>mod 12</span></div>
+      <div class="mod-row">
+        <div class="seg" id="strideSeg">
+          <button data-stride="7" class="active">S=7 Fifths</button>
+          <button data-stride="1">S=1 +30°</button>
+          <button data-stride="5">S=5 Fourths</button>
+          <button data-stride="6">S=6 ±180°</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="module">
+      <div class="mod-title"><span>03 // VISUAL DISPERSION</span><span>minimal</span></div>
+      <div class="mod-row">
+        <div class="seg" id="dispSeg">
+          <button data-disp="0" class="active">0.00 Pinpoint</button>
+          <button data-disp="0.25">0.25 Micro-Edge</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="module">
+      <div class="mod-title"><span>04 // REGISTER WIDTH</span><span>DAW grid</span></div>
+      <div class="mod-row">
+        <div class="seg" id="widthSeg">
+          <button data-width="16">16b (4)</button>
+          <button data-width="64" class="active">64b (16)</button>
+          <button data-width="128">128b (32)</button>
+          <button data-width="256">256b (64)</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <details class="handoff">
+    <summary>
+      <span>CHIME HANDOFF PACKET — <code>bitwave-mpe-winding/1.1</code> (click to inspect)</span>
+      <button id="btnCopyJson" type="button">Copy JSON</button>
+    </summary>
+    <pre id="jsonOut"></pre>
+  </details>
+
+</div>
+
+<script>
+// ============================================================================
+// === PURE CORE (DOM-FREE) — BitWave Silent MPE & Color-Winding Engine v1.1 ===
+// ============================================================================
+
+const U_FLOOR = 80;
+const U_PEAK  = 90;
+
+// Canonical 12-Spoke Wheel anchored at Spoke 0 = BitWave Default Green (#34D399).
+// Stride S = 7 (Circle of Fifths, gcd(7,12)=1) visits all 12 spokes and jumps
+// 0 -> 7 (#FA5C38 fiery orange-red) on the first fold.
+const WHEEL = [
+  { spoke:  0, key: "C",   hex: "#34D399", rgb: [ 52, 211, 153] }, // Default BitWave Green
+  { spoke:  1, key: "G",   hex: "#22D3EE", rgb: [ 34, 211, 238] },
+  { spoke:  2, key: "D",   hex: "#38BDF8", rgb: [ 56, 189, 248] },
+  { spoke:  3, key: "A",   hex: "#60A5FA", rgb: [ 96, 165, 250] },
+  { spoke:  4, key: "E",   hex: "#818CF8", rgb: [129, 140, 248] },
+  { spoke:  5, key: "B",   hex: "#A78BFA", rgb: [167, 139, 250] },
+  { spoke:  6, key: "F#",  hex: "#F472B6", rgb: [244, 114, 182] }, // Antipode (+180 deg)
+  { spoke:  7, key: "Db",  hex: "#FA5C38", rgb: [250,  92,  56] }, // 1st Fifth (S=7)
+  { spoke:  8, key: "Ab",  hex: "#F97316", rgb: [249, 115,  22] },
+  { spoke:  9, key: "Eb",  hex: "#F5B544", rgb: [245, 181,  68] }, // BitWave --inf Amber
+  { spoke: 10, key: "Bb",  hex: "#FACC15", rgb: [250, 204,  21] },
+  { spoke: 11, key: "F",   hex: "#A3E635", rgb: [163, 230,  53] },
+];
+
+const mod = (n, m) => ((n % m) + m) % m;
+
+function mixWhiteHex(rgb, a) {
+  const t = Math.max(0, Math.min(1, a));
+  const r = Math.round(rgb[0] + (255 - rgb[0]) * t);
+  const g = Math.round(rgb[1] + (255 - rgb[1]) * t);
+  const b = Math.round(rgb[2] + (255 - rgb[2]) * t);
+  return "#" + [r, g, b].map(x => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+function nibblesFromHex(hexStr, count) {
+  const clean = hexStr.replace(/[^0-9a-fA-F]/g, "").toUpperCase();
+  const padded = clean.length >= count
+    ? clean.slice(0, count)
+    : clean.padEnd(count, "0");
+  const out = new Array(count);
+  for (let i = 0; i < count; i++) out[i] = parseInt(padded[i], 16);
+  return out;
+}
+
+function hexFromNibbles(nibbles) {
+  return nibbles.map(v => v.toString(16).toUpperCase()).join("");
+}
+
+function defaultSineNibbles(width) {
+  const count = width / 4;
+  if (width === 64) return nibblesFromHex("8ADEFEDA85210125", 16);
+  const out = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const phase = (i / count) * Math.PI * 2;
+    out[i] = Math.max(0, Math.min(15, Math.round(7.5 + 7.2 * Math.sin(phase))));
+  }
+  return out;
+}
+
+function createInitialSnapshot(width, initialNibbles) {
+  const M = width / 4;
+  const v = initialNibbles ? initialNibbles.slice(0, M) : defaultSineNibbles(width);
+  return {
+    width,
+    tick: 0,
+    globalFold: 0,
+    lockAngle: 0,
+    v,
+    w: new Array(M).fill(0),
+    lastTick: new Array(M).fill(0),
+    lastEpicenters: [],
+  };
+}
+
+function cloneSnapshot(s) {
+  return {
+    width: s.width,
+    tick: s.tick,
+    globalFold: s.globalFold,
+    lockAngle: s.lockAngle,
+    v: s.v.slice(),
+    w: s.w.slice(),
+    lastTick: s.lastTick.slice(),
+    lastEpicenters: s.lastEpicenters.slice(),
+  };
+}
+
+// Arithmetic add across nibbles (LSB -> MSB) with per-nibble carry tracking
+function stepAddNibbles(prev, deltaNibbles, stride) {
+  const next = cloneSnapshot(prev);
+  next.tick = prev.tick + 1;
+  next.lastEpicenters = [];
+  const M = next.v.length;
+  let carry = 0;
+
+  for (let i = M - 1; i >= 0; i--) {
+    const sum = next.v[i] + (deltaNibbles[i] || 0) + carry;
+    const cOut = Math.floor(sum / 16);
+    next.v[i] = mod(sum, 16);
+    if (cOut !== 0) {
+      next.w[i] += cOut;
+      next.lastTick[i] = next.tick;
+      next.lastEpicenters.push(i);
+    }
+    carry = cOut;
+  }
+
+  if (carry !== 0) {
+    next.globalFold += carry;
+    next.lockAngle = mod(next.lockAngle + carry * stride, 12);
+  }
+  return next;
+}
+
+function stepNot(prev) {
+  const next = cloneSnapshot(prev);
+  next.tick = prev.tick + 1;
+  next.lastEpicenters = [];
+  for (let i = 0; i < next.v.length; i++) {
+    next.v[i] = 15 - next.v[i];
+    next.w[i] += 6; // +180 deg antipodal polarity jump
+    next.lastTick[i] = next.tick;
+    next.lastEpicenters.push(i);
+  }
+  return next;
+}
+
+function stepRol4(prev) {
+  const next = cloneSnapshot(prev);
+  next.tick = prev.tick + 1;
+  const v0 = next.v.shift(); next.v.push(v0);
+  const w0 = next.w.shift(); next.w.push(w0);
+  const t0 = next.lastTick.shift(); next.lastTick.push(t0);
+  // Treat the wrapped MSB->LSB nibble as the rotation fold epicenter
+  const wrapIdx = next.v.length - 1;
+  next.w[wrapIdx] += 1;
+  next.lastTick[wrapIdx] = next.tick;
+  next.lastEpicenters = [wrapIdx];
+  return next;
+}
+
+function stepPokeNibble(prev, idx, delta, stride) {
+  const M = prev.v.length;
+  const d = new Array(M).fill(0);
+  d[idx] = delta;
+  return stepAddNibbles(prev, d, stride);
+}
+
+function deltaForRule(rule, M) {
+  const d = new Array(M).fill(0);
+  if (rule === "counter") {
+    d[M - 1] = 1;
+    return d;
+  }
+  if (rule === "golden") {
+    // 0x9E3779B97F4A7C15 repeating pattern, scaled gently so carries stagger organically
+    const pat = [0, 1, 0, 3, 0, 7, 0, 2, 0, 5, 0, 1, 0, 4, 0, 3];
+    for (let i = 0; i < M; i++) d[i] = pat[i % pat.length];
+    return d;
+  }
+  // "stagger": clean sparse primes across register quarters so distinct nibbles fold at different ticks
+  if (M === 4) {
+    return [0, 1, 0, 3];
+  }
+  for (let i = 0; i < M; i++) {
+    if (i === M - 1) d[i] = 3;
+    else if (i === Math.floor(M * 0.75)) d[i] = 2;
+    else if (i === Math.floor(M * 0.5)) d[i] = 1;
+    else if (i === Math.floor(M * 0.25)) d[i] = 1;
+  }
+  return d;
+}
+
+// Compute normalized MPE readout (ratios, velocities [80..90], spokes, white-hot hex)
+function evaluateMpe(snap, opts) {
+  const { coolingMode, stride, dispersion } = opts;
+  const M = snap.v.length;
+  const T = snap.tick;
+  const sentinelOctave = T > 0 ? Math.log2(T) : 0;
+
+  // Base normalized ratio r_i in [0, 1]
+  const baseRatio = new Array(M).fill(0);
+  if (T > 0) {
+    const denomLog = Math.log2(1 + T);
+    for (let i = 0; i < M; i++) {
+      const ti = snap.lastTick[i];
+      if (ti <= 0) {
+        baseRatio[i] = 0;
+      } else if (coolingMode === "log") {
+        baseRatio[i] = Math.log2(1 + ti) / denomLog;
+      } else {
+        baseRatio[i] = ti / T;
+      }
+    }
+  }
+
+  // Optional minimal micro-edge dispersion (strictly 1-neighbor max, <= 0.25)
+  const ratio = baseRatio.slice();
+  if (dispersion > 0 && T > 0) {
+    for (const ep of snap.lastEpicenters) {
+      for (const offset of [-1, 1]) {
+        const j = ep + offset;
+        if (j >= 0 && j < M) {
+          ratio[j] = Math.max(ratio[j], dispersion);
+        }
+      }
+    }
+  }
+
+  const nodes = new Array(M);
+  for (let i = 0; i < M; i++) {
+    const r = ratio[i];
+    const vel = U_FLOOR + (U_PEAK - U_FLOOR) * r;
+    const spoke = (snap.w[i] === 0 && snap.lockAngle === 0)
+      ? 0
+      : mod(snap.w[i] * stride + snap.lockAngle, 12);
+    const wheelEntry = WHEEL[spoke];
+    const hex = mixWhiteHex(wheelEntry.rgb, r);
+    const bend = Math.round(8191 * ((snap.v[i] - 7.5) / 7.5));
+    nodes[i] = {
+      i,
+      v: snap.v[i],
+      w: snap.w[i],
+      lastTick: snap.lastTick[i],
+      ratio: Number(r.toFixed(6)),
+      vel: Number(vel.toFixed(3)),
+      bend,
+      spoke,
+      hex,
+    };
+  }
+
+  return {
+    schema: "bitwave-mpe-winding/1.1",
+    width: snap.width,
+    tick: T,
+    sentinelOctave: Number(sentinelOctave.toFixed(6)),
+    globalFold: snap.globalFold,
+    lockAngle: snap.lockAngle,
+    params: {
+      uFloor: U_FLOOR,
+      uPeak: U_PEAK,
+      coolingMode,
+      stride,
+      dispersion,
+      beta: 1.0,
+    },
+    nodes,
+  };
+}
+
+// Exact deterministic 500-Fold Scale Proof scenario (matching Formula Sheet Section 6)
+function build500FoldProofTimeline(stride) {
+  const M = 16; // 64-bit register so untouched + folded nodes are super clear
+  const init = createInitialSnapshot(64, nibblesFromHex("2E8E2E8E2E8E2E8E", 16));
+  const timeline = [init];
+  let cur = init;
+
+  // Run 500 ticks where specific nibbles trigger clean epicenters at t=40, t=100, t=250, t=500,
+  // while leaving low-index nibbles untouched (u=80) to prove floor invariance & exact 5:1 scaling.
+  for (let t = 1; t <= 500; t++) {
+    const d = new Array(M).fill(0);
+    // Keep nibbles 0..3 untouched (u=80 forever).
+    // Stagger clean single-nibble wraps at exact milestone ticks:
+    if (t === 40)       d[11] = 16; // fold at t=40  -> vel 80.8 at T=500
+    else if (t === 100) d[13] = 16; // fold at t=100 -> vel 82.0 at T=500 (exact 1:5!)
+    else if (t === 250) d[9]  = 16; // fold at t=250 -> vel 85.0 at T=500 (exact 1:2!)
+    else if (t === 500) d[5]  = 16; // fold at t=500 -> vel 90.0 (live white-hot epicenter!)
+    else {
+      // Gentle ongoing modulation on nibble 15 without overflowing the milestone nibbles
+      const next = cloneSnapshot(cur);
+      next.tick = t;
+      next.lastEpicenters = [];
+      next.v[15] = (next.v[15] + 1) % 16;
+      if (next.v[15] === 0 && t < 380) {
+        next.w[15] += 1;
+        next.lastTick[15] = t;
+        next.lastEpicenters = [15];
+      }
+      cur = next;
+      timeline.push(cur);
+      continue;
+    }
+    cur = stepAddNibbles(cur, d, stride);
+    timeline.push(cur);
+  }
+  return timeline;
+}
+
+// ============================================================================
+// === UI CONTROLLER & MINIMAL CANVAS RENDERER ================================
+// ============================================================================
+
+const state = {
+  width: 64,
+  coolingMode: "proportional",
+  stride: 7,
+  dispersion: 0,
+  rule: "stagger",
+  timeline: [],
+  cursor: 0,
+  hoverIdx: -1,
+  playing: false,
+  timer: null,
+};
+
+const els = {
+  waveCanvas: document.getElementById("waveCanvas"),
+  velCanvas:  document.getElementById("velCanvas"),
+  dialSvg:    document.getElementById("dialSvg"),
+  slider:     document.getElementById("timelineSlider"),
+  timeMax:    document.getElementById("timelineMax"),
+  statTick:   document.getElementById("statTick"),
+  statOctave: document.getElementById("statOctave"),
+  statCarry:  document.getElementById("statCarry"),
+  statEp:     document.getElementById("statEpicenter"),
+  statCounts: document.getElementById("statCounts"),
+  hexWord:    document.getElementById("hexWord"),
+  ratioProof: document.getElementById("ratioProof"),
+  hoverOut:   document.getElementById("hoverReadout"),
+  widthLabel: document.getElementById("widthLabel"),
+  modeOut:    document.getElementById("modeReadout"),
+  strideBadge:document.getElementById("strideBadge"),
+  jsonOut:    document.getElementById("jsonOut"),
+  btnPlay:    document.getElementById("btnPlay"),
+  ruleSelect: document.getElementById("ruleSelect"),
+};
+
+function currentSnap() { return state.timeline[state.cursor]; }
+
+function resetTimeline(width, customNibbles) {
+  stopPlay();
+  state.width = width;
+  state.timeline = [createInitialSnapshot(width, customNibbles)];
+  state.cursor = 0;
+  syncWidthButtons();
+  renderAll();
+}
+
+function pushSteps(count) {
+  // If user scrubbed backwards and steps forward, truncate future branch (DAW overdub)
+  if (state.cursor < state.timeline.length - 1) {
+    state.timeline = state.timeline.slice(0, state.cursor + 1);
+  }
+  const M = state.width / 4;
+  const delta = deltaForRule(state.rule, M);
+  let cur = currentSnap();
+  for (let k = 0; k < count; k++) {
+    cur = stepAddNibbles(cur, delta, state.stride);
+    state.timeline.push(cur);
+  }
+  state.cursor = state.timeline.length - 1;
+  renderAll();
+}
+
+function pushCustomStep(fn) {
+  if (state.cursor < state.timeline.length - 1) {
+    state.timeline = state.timeline.slice(0, state.cursor + 1);
+  }
+  const next = fn(currentSnap());
+  state.timeline.push(next);
+  state.cursor = state.timeline.length - 1;
+  renderAll();
+}
+
+function stopPlay() {
+  state.playing = false;
+  if (state.timer) { clearInterval(state.timer); state.timer = null; }
+  els.btnPlay.textContent = "▶ Play";
+  els.btnPlay.classList.remove("active");
+}
+
+function togglePlay() {
+  if (state.playing) { stopPlay(); return; }
+  state.playing = true;
+  els.btnPlay.textContent = "❚❚ Pause";
+  els.btnPlay.classList.add("active");
+  state.timer = setInterval(() => {
+    if (state.cursor < state.timeline.length - 1) {
+      state.cursor++;
+      renderAll();
+    } else {
+      pushSteps(1);
+    }
+  }, 180);
+}
+
+// --- Canvas Rendering (Razor-Sharp, Minimal) ---
+function prepCanvas(canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(rect.width));
+  const h = Math.max(1, Math.round(rect.height));
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+function renderWaveCanvas(packet) {
+  const { ctx, w, h } = prepCanvas(els.waveCanvas);
+  const nodes = packet.nodes;
+  const M = nodes.length;
+  const padL = 34, padR = 14, padT = 14, padB = 22;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const stepX = plotW / M;
+
+  ctx.fillStyle = "#08090c";
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle horizontal nibble grid (0x0, 0x8, 0xF)
+  ctx.font = "10px ui-monospace, monospace";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (const val of [0, 8, 15]) {
+    const y = padT + plotH * (1 - val / 15);
+    ctx.strokeStyle = val === 8 ? "#1b212b" : "#121720";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+    ctx.fillStyle = "#4c566b";
+    ctx.fillText(val.toString(16).toUpperCase(), padL - 8, y);
+  }
+
+  // Subtle DAW beat/measure vertical dividers (every 4 nibbles = 1 beat, every 16 = 1 bar)
+  for (let i = 0; i <= M; i += 4) {
+    const x = padL + i * stepX;
+    const isBar = (i % 16 === 0);
+    ctx.strokeStyle = isBar ? "#1f2735" : "#12161e";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + plotH); ctx.stroke();
+    if (i < M && (M <= 16 || isBar)) {
+      ctx.fillStyle = "#4c566b";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      const label = M >= 16 ? `${Math.floor(i / 16) + 1}.${(i % 16) / 4 + 1}` : `n${i}`;
+      ctx.fillText(label, x + 3, padT + plotH + 6);
+    }
+  }
+
+  // Stepped waveform baseline polyline (clean thin trace)
+  ctx.strokeStyle = "rgba(232, 237, 245, 0.16)";
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  for (let i = 0; i < M; i++) {
+    const x0 = padL + i * stepX;
+    const x1 = x0 + stepX;
+    const y = padT + plotH * (1 - nodes[i].v / 15);
+    if (i === 0) ctx.moveTo(x0, y);
+    else ctx.lineTo(x0, y);
+    ctx.lineTo(x1, y);
+  }
+  ctx.stroke();
+
+  // Per-nibble minimal segments + pinpoint node markers
+  for (let i = 0; i < M; i++) {
+    const n = nodes[i];
+    const x0 = padL + i * stepX;
+    const xc = x0 + stepX * 0.5;
+    const y  = padT + plotH * (1 - n.v / 15);
+    const isHover = (i === state.hoverIdx);
+    const isEp = (packet.tick > 0 && n.lastTick === packet.tick);
+
+    if (isHover) {
+      ctx.fillStyle = "rgba(255,255,255,0.035)";
+      ctx.fillRect(x0, padT, stepX, plotH);
+    }
+
+    // Minimal vertical stem (subtle, keeps focus on waveform contour)
+    ctx.strokeStyle = n.hex;
+    ctx.globalAlpha = isEp ? 0.45 : (n.w > 0 ? 0.22 : 0.14);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(xc, padT + plotH);
+    ctx.lineTo(xc, y);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Top horizontal nibble cap (the waveform itself)
+    ctx.strokeStyle = n.hex;
+    ctx.lineWidth = isEp ? 2.6 : 2;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 1, y);
+    ctx.lineTo(x0 + stepX - 1, y);
+    ctx.stroke();
+
+    // Crisp pinpoint dot (no fuzzy bloom)
+    const r = isEp ? 3.8 : (M <= 16 ? 3 : 2.1);
+    ctx.fillStyle = n.hex;
+    ctx.beginPath();
+    ctx.arc(xc, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tiny subtle ring only on the active epicenter so it reads effortlessly
+    if (isEp) {
+      ctx.strokeStyle = "rgba(255,255,255,0.55)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(xc, y, r + 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+}
+
+function renderVelCanvas(packet) {
+  const { ctx, w, h } = prepCanvas(els.velCanvas);
+  const nodes = packet.nodes;
+  const M = nodes.length;
+  const padL = 34, padR = 14, padT = 14, padB = 18;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const stepX = plotW / M;
+
+  ctx.fillStyle = "#08090c";
+  ctx.fillRect(0, 0, w, h);
+
+  // Axis scale: show 76..92 so the pinned u_0=80 floor & u_peak=90 ceiling are crystal clear
+  const vMin = 76, vMax = 92;
+  const yOf = (u) => padT + plotH * (1 - (u - vMin) / (vMax - vMin));
+
+  const yFloor = yOf(U_FLOOR);
+  const yPeak  = yOf(U_PEAK);
+  const yMid   = yOf(85);
+
+  ctx.font = "10px ui-monospace, monospace";
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+
+  // Peak ceiling (90)
+  ctx.strokeStyle = "rgba(255,255,255,0.22)";
+  ctx.setLineDash([3, 3]);
+  ctx.beginPath(); ctx.moveTo(padL, yPeak); ctx.lineTo(w - padR, yPeak); ctx.stroke();
+  ctx.fillStyle = "#e8edf5";
+  ctx.fillText("90", padL - 7, yPeak);
+
+  // Midpoint (85)
+  ctx.strokeStyle = "#141920";
+  ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(padL, yMid); ctx.lineTo(w - padR, yMid); ctx.stroke();
+  ctx.fillStyle = "#4c566b";
+  ctx.fillText("85", padL - 7, yMid);
+
+  // Resting baseline (80)
+  ctx.strokeStyle = "rgba(52, 211, 153, 0.35)";
+  ctx.beginPath(); ctx.moveTo(padL, yFloor); ctx.lineTo(w - padR, yFloor); ctx.stroke();
+  ctx.fillStyle = "#34d399";
+  ctx.fillText("80", padL - 7, yFloor);
+
+  // DAW-style velocity stems per nibble
+  for (let i = 0; i < M; i++) {
+    const n = nodes[i];
+    const x0 = padL + i * stepX;
+    const xc = x0 + stepX * 0.5;
+    const y  = yOf(n.vel);
+    const isEp = (packet.tick > 0 && n.lastTick === packet.tick);
+    const isHover = (i === state.hoverIdx);
+
+    if (isHover) {
+      ctx.fillStyle = "rgba(255,255,255,0.035)";
+      ctx.fillRect(x0, padT, stepX, plotH);
+    }
+
+    // Stem from 80 baseline up to u_i
+    ctx.strokeStyle = n.hex;
+    ctx.lineWidth = Math.max(1.5, Math.min(4, stepX * 0.22));
+    ctx.beginPath();
+    ctx.moveTo(xc, yFloor);
+    ctx.lineTo(xc, y);
+    ctx.stroke();
+
+    // Velocity cap dot
+    ctx.fillStyle = n.hex;
+    ctx.beginPath();
+    ctx.arc(xc, y, isEp ? 3.2 : 2.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function renderDialSvg(packet) {
+  const svg = els.dialSvg;
+  const cx = 100, cy = 100, rOuter = 82, rInner = 54;
+  const activeSpokes = new Set(packet.nodes.filter(n => n.w !== 0).map(n => n.spoke));
+  const epSpokes = new Set(
+    packet.nodes.filter(n => packet.tick > 0 && n.lastTick === packet.tick).map(n => n.spoke)
+  );
+
+  let html = "";
+  // 12 clean wedge ticks
+  for (let k = 0; k < 12; k++) {
+    const a0 = ((k * 30 - 105) * Math.PI) / 180;
+    const a1 = (((k + 1) * 30 - 105) * Math.PI) / 180;
+    const x1 = cx + rOuter * Math.cos(a0), y1 = cy + rOuter * Math.sin(a0);
+    const x2 = cx + rOuter * Math.cos(a1), y2 = cy + rOuter * Math.sin(a1);
+    const x3 = cx + rInner * Math.cos(a1), y3 = cy + rInner * Math.sin(a1);
+    const x4 = cx + rInner * Math.cos(a0), y4 = cy + rInner * Math.sin(a0);
+    const isActive = activeSpokes.has(k) || (k === 0 && packet.nodes.some(n => n.w === 0));
+    const isEp = epSpokes.has(k);
+    const fill = isEp ? "#FFFFFF" : WHEEL[k].hex;
+    const op = isEp ? 0.95 : (isActive ? 0.72 : 0.14);
+
+    html += `<path d="M${x1.toFixed(1)},${y1.toFixed(1)} A${rOuter},${rOuter} 0 0,1 ${x2.toFixed(1)},${y2.toFixed(1)} L${x3.toFixed(1)},${y3.toFixed(1)} A${rInner},${rInner} 0 0,0 ${x4.toFixed(1)},${y4.toFixed(1)} Z" fill="${fill}" fill-opacity="${op}" stroke="#08090c" stroke-width="1.5"/>`;
+
+    // Label spoke index / key
+    const am = ((k * 30 - 90) * Math.PI) / 180;
+    const lx = cx + (rOuter - 14) * Math.cos(am);
+    const ly = cy + (rOuter - 14) * Math.sin(am);
+    html += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" dominant-baseline="central" font-family="ui-monospace,monospace" font-size="9" font-weight="${isEp ? '700' : '500'}" fill="${isEp ? '#08090c' : (isActive ? '#08090c' : '#67728a')}">${k}</text>`;
+  }
+
+  // Rotating combination-lock pointer for global lockAngle (clean outer notch, never crosses center text)
+  const lockRad = ((packet.lockAngle * 30 - 90) * Math.PI) / 180;
+  const xStart = cx + 32 * Math.cos(lockRad);
+  const yStart = cy + 32 * Math.sin(lockRad);
+  const px = cx + (rInner - 4) * Math.cos(lockRad);
+  const py = cy + (rInner - 4) * Math.sin(lockRad);
+  html += `<circle cx="${cx}" cy="${cy}" r="${rInner - 2}" fill="#0a0c10" stroke="#1b212b" stroke-width="1"/>`;
+  html += `<line x1="${xStart.toFixed(1)}" y1="${yStart.toFixed(1)}" x2="${px.toFixed(1)}" y2="${py.toFixed(1)}" stroke="#34d399" stroke-width="1.8"/>`;
+  html += `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3" fill="#34d399"/>`;
+  html += `<text x="${cx}" y="${cy - 6}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="#67728a">LOCK Θ</text>`;
+  html += `<text x="${cx}" y="${cy + 10}" text-anchor="middle" font-family="ui-monospace,monospace" font-size="15" font-weight="600" fill="#e8edf5">${packet.lockAngle}</text>`;
+
+  svg.innerHTML = html;
+}
+
+function renderAll() {
+  const snap = currentSnap();
+  const packet = evaluateMpe(snap, {
+    coolingMode: state.coolingMode,
+    stride: state.stride,
+    dispersion: state.dispersion,
+  });
+
+  // Telemetry
+  els.statTick.textContent = String(packet.tick);
+  els.statOctave.textContent = packet.sentinelOctave.toFixed(3);
+  els.statCarry.textContent = `q=${packet.globalFold} · Θ=${packet.lockAngle}`;
+
+  const eps = snap.lastEpicenters;
+  els.statEp.textContent = eps.length
+    ? `nibble ${eps.join(", ")} (u=90)`
+    : (packet.tick === 0 ? "— (all T₀)" : "none this tick");
+
+  const foldedCount = packet.nodes.filter(n => n.w !== 0).length;
+  els.statCounts.textContent = `${foldedCount} / ${packet.nodes.length - foldedCount}`;
+
+  // Labels & hex
+  const M = packet.nodes.length;
+  const bars = M >= 16 ? `${M / 16} bar${M > 16 ? "s" : ""} × 16ths` : `${M} steps`;
+  els.widthLabel.textContent = `${packet.width}-bit · ${M} nibbles (${bars})`;
+  els.modeOut.textContent = state.coolingMode === "log"
+    ? "mode: log₂ grouped (dB / octave)"
+    : "mode: proportional (t_i / T)";
+  const strideNames = { 7: "S=7 (Fifths)", 1: "S=1 (+30°)", 5: "S=5 (Fourths)", 6: "S=6 (±180°)" };
+  els.strideBadge.textContent = strideNames[state.stride] || `S=${state.stride}`;
+  els.hexWord.textContent = hexFromNibbles(snap.v);
+
+  // Live Proportionality Proof Readout
+  const cooledFolded = packet.nodes
+    .filter(n => n.lastTick > 0 && n.lastTick < packet.tick)
+    .sort((a, b) => b.lastTick - a.lastTick);
+  if (packet.tick === 0) {
+    els.ratioProof.innerHTML = `Untouched T₀ — all velocities pinned at <span>80.0</span>`;
+  } else if (cooledFolded.length > 0) {
+    const ref = cooledFolded[0];
+    const ratioExact = (packet.tick / ref.lastTick).toFixed(2);
+    const duRef = (ref.vel - U_FLOOR).toFixed(2);
+    els.ratioProof.innerHTML =
+      `Scale proof: n${ref.i} (t=${ref.lastTick}) → u=<span>${ref.vel.toFixed(2)}</span> (Δu=${duRef}) vs peak <span>90.0</span> · A(${packet.tick})/A(${ref.lastTick}) = <span>${ratioExact}×</span>`;
+  } else {
+    els.ratioProof.innerHTML = `Active epicenter pinned at <span>90.0</span> · untouched nodes unaffected at <span>80.0</span>`;
+  }
+
+  // Timeline slider
+  const maxIdx = state.timeline.length - 1;
+  els.slider.max = String(maxIdx);
+  els.slider.value = String(state.cursor);
+  els.timeMax.textContent = `T = ${state.timeline[maxIdx].tick}`;
+
+  renderWaveCanvas(packet);
+  renderVelCanvas(packet);
+  renderDialSvg(packet);
+  updateHoverText(packet);
+
+  els.jsonOut.textContent = JSON.stringify(packet, null, 2);
+  window.__mpePacket = packet; // deterministic inspection hook
+}
+
+function updateHoverText(packet) {
+  if (state.hoverIdx < 0 || state.hoverIdx >= packet.nodes.length) {
+    els.hoverOut.textContent = "Click or wheel any nibble to poke (+1 / -1) · scrub timeline to unwind";
+    return;
+  }
+  const n = packet.nodes[state.hoverIdx];
+  els.hoverOut.textContent =
+    `nibble ${n.i} · hex 0x${n.v.toString(16).toUpperCase()} · fold w=${n.w} · t=${n.lastTick} · vel=${n.vel.toFixed(2)} · spoke ${n.spoke} (${n.hex})`;
+}
+
+// --- Canvas Pointer Interaction (Click / Wheel to Poke Nibbles) ---
+function idxFromEvent(canvas, e) {
+  const rect = canvas.getBoundingClientRect();
+  const padL = 34, padR = 14;
+  const x = e.clientX - rect.left - padL;
+  const plotW = rect.width - padL - padR;
+  const M = state.width / 4;
+  if (x < 0 || x > plotW) return -1;
+  return Math.min(M - 1, Math.max(0, Math.floor((x / plotW) * M)));
+}
+
+for (const canvas of [els.waveCanvas, els.velCanvas]) {
+  canvas.addEventListener("mousemove", (e) => {
+    const idx = idxFromEvent(canvas, e);
+    if (idx !== state.hoverIdx) {
+      state.hoverIdx = idx;
+      renderAll();
+    }
+  });
+  canvas.addEventListener("mouseleave", () => {
+    state.hoverIdx = -1;
+    renderAll();
+  });
+  canvas.addEventListener("click", (e) => {
+    const idx = idxFromEvent(canvas, e);
+    if (idx >= 0) pushCustomStep(s => stepPokeNibble(s, idx, 1, state.stride));
+  });
+  canvas.addEventListener("wheel", (e) => {
+    const idx = idxFromEvent(canvas, e);
+    if (idx >= 0) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 1 : -1;
+      pushCustomStep(s => stepPokeNibble(s, idx, delta, state.stride));
+    }
+  }, { passive: false });
+}
+
+// --- Wiring Buttons & Segmented Controls ---
+function bindSeg(containerId, attr, cb) {
+  const el = document.getElementById(containerId);
+  el.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    el.querySelectorAll("button").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    cb(btn.dataset[attr]);
+  });
+}
+
+function syncWidthButtons() {
+  document.querySelectorAll("#widthSeg button").forEach(b => {
+    b.classList.toggle("active", Number(b.dataset.width) === state.width);
+  });
+}
+
+bindSeg("coolingSeg", "mode", (v) => { state.coolingMode = v; renderAll(); });
+bindSeg("strideSeg",  "stride", (v) => { state.stride = Number(v); renderAll(); });
+bindSeg("dispSeg",    "disp", (v) => { state.dispersion = Number(v); renderAll(); });
+bindSeg("widthSeg",   "width", (v) => { resetTimeline(Number(v)); });
+
+document.getElementById("btnStep1").onclick   = () => pushSteps(1);
+document.getElementById("btnStep10").onclick  = () => pushSteps(10);
+document.getElementById("btnStep100").onclick = () => pushSteps(100);
+document.getElementById("btnStep500").onclick = () => pushSteps(500);
+document.getElementById("btnNot").onclick     = () => pushCustomStep(stepNot);
+document.getElementById("btnRol").onclick     = () => pushCustomStep(stepRol4);
+document.getElementById("btnPlay").onclick    = togglePlay;
+document.getElementById("btnUnwind1").onclick = () => {
+  stopPlay();
+  if (state.cursor > 0) { state.cursor--; renderAll(); }
+};
+document.getElementById("btnReset").onclick   = () => resetTimeline(state.width);
+
+els.ruleSelect.onchange = () => { state.rule = els.ruleSelect.value; };
+els.slider.oninput = () => {
+  stopPlay();
+  state.cursor = Number(els.slider.value);
+  renderAll();
+};
+
+document.getElementById("preset64").onclick  = () => resetTimeline(64);
+document.getElementById("preset256").onclick = () => resetTimeline(256);
+document.getElementById("preset500").onclick = () => {
+  stopPlay();
+  state.width = 64;
+  syncWidthButtons();
+  state.timeline = build500FoldProofTimeline(state.stride);
+  state.cursor = state.timeline.length - 1;
+  renderAll();
+};
+
+document.getElementById("btnCopyJson").onclick = async (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  try {
+    await navigator.clipboard.writeText(els.jsonOut.textContent);
+    e.target.textContent = "Copied!";
+    setTimeout(() => { e.target.textContent = "Copy JSON"; }, 1200);
+  } catch {
+    e.target.textContent = "Select below";
+    setTimeout(() => { e.target.textContent = "Copy JSON"; }, 1200);
+  }
+};
+
+window.addEventListener("resize", renderAll);
+
+// Boot
+resetTimeline(64);
+</script>
+</body>
+</html>

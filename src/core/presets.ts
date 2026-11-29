@@ -86,6 +86,14 @@ const tentExpr = (ref: string): string =>
 const splitMixExpr = (ref: string): string =>
   `((${ref} ^ (${ref} >> 30)) * 0xBF58476D1CE4E5B9) ^ (((${ref} ^ (${ref} >> 30)) * 0xBF58476D1CE4E5B9) >> 27)`;
 
+/* 64-bit full bit reversal: reverse the bits inside each nibble, then conj
+   reverses the nibble order — the FFT decimation-in-time permutation. */
+const bitReverseExpr = (ref: string): string =>
+  `conj(((${ref} & 0x1111111111111111) << 3) | ` +
+  `((${ref} & 0x2222222222222222) << 1) | ` +
+  `((${ref} & 0x4444444444444444) >> 1) | ` +
+  `((${ref} & 0x8888888888888888) >> 3))`;
+
 /** All built-in analytical and LFO modulation presets, in menu display order. */
 export const PATCH_PRESETS: readonly PatchPreset[] = [
   {
@@ -604,6 +612,536 @@ export const PATCH_PRESETS: readonly PatchPreset[] = [
         },
         routes: [],
         parked: {},
+      };
+    },
+  },
+  {
+    id: "bit-reversal-prism",
+    name: "Bit-Reversal Prism",
+    summary: "64b · 3D split · FFT bit-order mirror",
+    description:
+      "Reverses the full 64-bit index (bit order inside each nibble, then conj's nibble-order mirror) — the FFT's decimation-in-time permutation. Z1 = P ⊕ rev(P) is the mirror difference and Z2 = conj(P) exposes the nibble-order cousin while the carrier rotates.",
+    amount: 4,
+    record: false,
+    autoLfo: true,
+    build: () => {
+      const N = 64;
+      return {
+        schema: PROJECT_SCHEMA,
+        app: PROJECT_APP,
+        savedAt: PRESET_SAVED_AT,
+        N,
+        view: {
+          lane: "1",
+          view3d: true,
+          split3d: true,
+          splitPair: ["1", "2"],
+          activePane: 0,
+          lfoMode: "rotcw",
+          lfoRate: 4,
+        },
+        lanes: {
+          "1": laneDoc({
+            a: tableHex("sine", N),
+            b: zeroHex(N),
+            binop: "xor",
+            edit: "a",
+            focus: "z",
+            expressions: { b: bitReverseExpr("A") },
+          }),
+          "2": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+            expressions: { b: "conj(A)" },
+          }),
+        },
+        routes: [],
+        parked: {},
+      };
+    },
+  },
+  {
+    id: "chime-twins",
+    name: "Chime Twins · P / Q / P̄ / −P",
+    summary: "64b · 3D split · cyclic endomorphism",
+    description:
+      "Derives all four Ramanujan Chime symmetries from F1 (auto RX target): 90° quadrature F2 = ror(F1, N/4), conjugate mirror F3 = conj(F1), antipodal null F4 = anti(F1), plus Syzygy (P ⊕ −P) and Even Trace (P + P̄).",
+    amount: 4,
+    record: false,
+    autoLfo: true,
+    build: () => {
+      const N = 64;
+      const seed = tableHex("sine", N);
+      return {
+        schema: PROJECT_SCHEMA,
+        app: PROJECT_APP,
+        savedAt: PRESET_SAVED_AT,
+        N,
+        view: {
+          lane: "1",
+          view3d: true,
+          split3d: true,
+          splitPair: ["1", "2"],
+          activePane: 0,
+          lfoMode: "rotcw",
+          lfoRate: 4,
+        },
+        lanes: {
+          "1": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+          "2": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "add",
+            focus: "z",
+          }),
+        },
+        frames: {
+          "1": {
+            hex: seed,
+            label: "chime",
+            sourceNote: "P · seed carrier (auto Chime RX)",
+          },
+          "2": {
+            hex: zeroHex(N),
+            expression: "ror(F1, N / 4)",
+            label: "Q · 90°",
+            sourceNote: "quadrature (Front XY ↔ Top XZ)",
+          },
+          "3": {
+            hex: zeroHex(N),
+            expression: "conj(F1)",
+            label: "P̄ · conj",
+            sourceNote: "nibble palindrome mirror",
+          },
+          "4": {
+            hex: zeroHex(N),
+            expression: "anti(F1)",
+            label: "−P · anti",
+            sourceNote: "bipolar 0x8 antipodal null",
+          },
+        },
+        routes: [
+          { from: "F1", to: "1.a", mix: "set" },
+          { from: "F4", to: "1.b", mix: "set" },
+          { from: "F1", to: "2.a", mix: "set" },
+          { from: "F3", to: "2.b", mix: "set" },
+        ],
+        parked: {
+          "1.a": zeroHex(N),
+          "1.b": zeroHex(N),
+          "2.a": zeroHex(N),
+          "2.b": zeroHex(N),
+        },
+      };
+    },
+  },
+  {
+    id: "cyclic-collapse-lfo",
+    name: "Register-as-LFO Collapse & Attract",
+    summary: "64b · 2D overlay · F2 drives λ & κ",
+    description:
+      "Uses BitWave's own hand-draggable Free Frame F2 as a wavetable LFO in clock mode: F3 = collapse(F1, tap(F2, t)) breathes into 0x8888… while F4 attracts onto 90° quadrature at +¼ phase.",
+    amount: 4,
+    record: false,
+    autoLfo: true,
+    build: () => {
+      const N = 64;
+      const seed = tableHex("sine", N);
+      return {
+        schema: PROJECT_SCHEMA,
+        app: PROJECT_APP,
+        savedAt: PRESET_SAVED_AT,
+        N,
+        view: {
+          lane: "1",
+          activeFree: "3",
+          view3d: false,
+          split3d: false,
+          splitPair: ["1", "1"],
+          activePane: 0,
+          lfoMode: "clock",
+          lfoRate: 4,
+        },
+        lanes: {
+          "1": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+        },
+        frames: {
+          "1": {
+            hex: seed,
+            label: "chime",
+            sourceNote: "P · carrier (auto Chime RX)",
+          },
+          "2": {
+            hex: seed,
+            label: "mod · drag",
+            sourceNote: "wavetable LFO — drag nibbles live",
+          },
+          "3": {
+            hex: zeroHex(N),
+            expression: "collapse(F1, tap(F2, t))",
+            label: "λ collapse",
+            sourceNote: "Harmor Void Collapse via tap(F2, t)",
+          },
+          "4": {
+            hex: zeroHex(N),
+            expression: "attract(F3, ror(F1, N / 4), tap(F2, t + N / 16))",
+            label: "κ attract",
+            sourceNote: "90° quadrature resonant attraction",
+          },
+        },
+        routes: [
+          { from: "F1", to: "1.a", mix: "set" },
+          { from: "F4", to: "1.b", mix: "set" },
+        ],
+        parked: {
+          "1.a": zeroHex(N),
+          "1.b": zeroHex(N),
+        },
+      };
+    },
+  },
+  {
+    id: "hollow-cavity-gate",
+    name: "Hollow Vessel Cavity Gate",
+    summary: "64b · 3D · |n−8|/8 ≤ η shell flip",
+    description:
+      "Sweeps cavity threshold η linearly (0→F) via Free Frame F2 in clock mode: nibbles inside the cavity keep P, shell nibbles flip to ~P, and Z1 = F1 ⊕ F3 isolates the flipped shell.",
+    amount: 4,
+    record: false,
+    autoLfo: true,
+    build: () => {
+      const N = 64;
+      return {
+        schema: PROJECT_SCHEMA,
+        app: PROJECT_APP,
+        savedAt: PRESET_SAVED_AT,
+        N,
+        view: {
+          lane: "1",
+          view3d: true,
+          split3d: false,
+          splitPair: ["1", "1"],
+          activePane: 0,
+          lfoMode: "clock",
+          lfoRate: 4,
+        },
+        lanes: {
+          "1": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+        },
+        frames: {
+          "1": {
+            hex: tableHex("sine", N),
+            label: "chime",
+            sourceNote: "P · carrier (auto Chime RX)",
+          },
+          "2": {
+            hex: tableHex("sawUp", N),
+            label: "η radius",
+            sourceNote: "linear 0→F cavity threshold sweep",
+          },
+          "3": {
+            hex: zeroHex(N),
+            expression: "cavity(F1, tap(F2, t))",
+            label: "cavity gate",
+            sourceNote: "|n−8|/8 ≤ η keeps P, shell flips ~P",
+          },
+        },
+        routes: [
+          { from: "F1", to: "1.a", mix: "set" },
+          { from: "F3", to: "1.b", mix: "set" },
+        ],
+        parked: {
+          "1.a": zeroHex(N),
+          "1.b": zeroHex(N),
+        },
+      };
+    },
+  },
+  {
+    id: "vector-wavetable-orbit",
+    name: "Vector Wavetable Orbit",
+    summary: "64b · 3D split · 4-corner morph orbit",
+    description:
+      "Bilinear morph across the sine, square, triangle and saw corners, driven by two quadrature tapb pointers from F5: F6 is the moving vector, F7 its 90° rotation. Z1/Z2 show the orbit and its ring-mod shadow; drag F5 to steer the path.",
+    amount: 4,
+    record: false,
+    autoLfo: true,
+    build: () => {
+      const N = 64;
+      const u = "(tapb(F5, t) + 1) / 2";
+      const v = "(tapb(F5, t + N / 16) + 1) / 2";
+      return {
+        schema: PROJECT_SCHEMA,
+        app: PROJECT_APP,
+        savedAt: PRESET_SAVED_AT,
+        N,
+        view: {
+          lane: "1",
+          view3d: true,
+          split3d: true,
+          splitPair: ["1", "2"],
+          activePane: 0,
+          lfoMode: "clock",
+          lfoRate: 4,
+        },
+        lanes: {
+          "1": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+          "2": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+        },
+        frames: {
+          "1": {
+            hex: tableHex("sine", N),
+            label: "sine",
+            sourceNote: "corner 00",
+          },
+          "2": {
+            hex: tableHex("square", N),
+            label: "square",
+            sourceNote: "corner 10",
+          },
+          "3": {
+            hex: tableHex("triangle", N),
+            label: "tri",
+            sourceNote: "corner 01",
+          },
+          "4": {
+            hex: tableHex("sawUp", N),
+            label: "saw",
+            sourceNote: "corner 11",
+          },
+          "5": {
+            hex: tableHex("sine", N),
+            label: "orbit pointer",
+            sourceNote: "quadrature u/v scanner (tapb)",
+          },
+          "6": {
+            hex: zeroHex(N),
+            expression: `lerp(lerp(F1, F2, ${u}), lerp(F3, F4, ${u}), ${v})`,
+            label: "vector morph",
+            sourceNote: "bilinear corner orbit",
+          },
+          "7": {
+            hex: zeroHex(N),
+            expression: "rol(F6, N / 4)",
+            label: "quadrature",
+            sourceNote: "90° rotated morph",
+          },
+        },
+        routes: [
+          { from: "F6", to: "1.a", mix: "set" },
+          { from: "F7", to: "1.b", mix: "set" },
+          { from: "F1", to: "2.a", mix: "set" },
+          { from: "F6", to: "2.b", mix: "set" },
+        ],
+        parked: {
+          "1.a": zeroHex(N),
+          "1.b": zeroHex(N),
+          "2.a": zeroHex(N),
+          "2.b": zeroHex(N),
+        },
+      };
+    },
+  },
+  {
+    id: "seed-derivative-ladder",
+    name: "Seed Derivative Ladder",
+    summary: "64b · 3D split · Z₄ phase ladder + Δx Gray",
+    description:
+      "Derives the 4-rung cyclic phase ladder (F1 +sin, F2 +cos, F3 −sin, F4 −cos) and discrete nibble edge detector (F5 = F1 ⊕ rol(F1, 4)) from the Sine/Chime seed: Z1 = 0FFFFFFF0FFFFFFF and Z2 = FFFF0FFFFFFF0FFF lock 90° apart.",
+    amount: 4,
+    record: false,
+    autoLfo: true,
+    build: () => {
+      const N = 64;
+      const seed = tableHex("sine", N);
+      return {
+        schema: PROJECT_SCHEMA,
+        app: PROJECT_APP,
+        savedAt: PRESET_SAVED_AT,
+        N,
+        view: {
+          lane: "1",
+          view3d: true,
+          split3d: true,
+          splitPair: ["1", "2"],
+          activePane: 0,
+          lfoMode: "rotcw",
+          lfoRate: 4,
+        },
+        lanes: {
+          "1": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+          "2": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+          "3": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+        },
+        frames: {
+          "1": {
+            hex: seed,
+            label: "chime",
+            sourceNote: "R^(0) · +sin θ seed (auto Chime RX)",
+          },
+          "2": {
+            hex: zeroHex(N),
+            expression: "rol(F1, N / 4)",
+            label: "R' · +cos",
+            sourceNote: "1st phase derivative (+90° quadrature)",
+          },
+          "3": {
+            hex: zeroHex(N),
+            expression: "rol(F1, N / 2)",
+            label: "R'' · −sin",
+            sourceNote: "2nd phase derivative (180° inverse)",
+          },
+          "4": {
+            hex: zeroHex(N),
+            expression: "ror(F1, N / 4)",
+            label: "R''' · −cos",
+            sourceNote: "3rd phase derivative (−90° anti-quad)",
+          },
+          "5": {
+            hex: zeroHex(N),
+            expression: "F1 ^ rol(F1, 4)",
+            label: "Δx · Gray",
+            sourceNote: "discrete nibble derivative (∞ cliff spike)",
+          },
+        },
+        routes: [
+          { from: "F1", to: "1.a", mix: "set" },
+          { from: "F3", to: "1.b", mix: "set" },
+          { from: "F2", to: "2.a", mix: "set" },
+          { from: "F4", to: "2.b", mix: "set" },
+          { from: "F1", to: "3.a", mix: "set" },
+          { from: "F2", to: "3.b", mix: "set" },
+        ],
+        parked: {
+          "1.a": zeroHex(N),
+          "1.b": zeroHex(N),
+          "2.a": zeroHex(N),
+          "2.b": zeroHex(N),
+          "3.a": zeroHex(N),
+          "3.b": zeroHex(N),
+        },
+      };
+    },
+  },
+  {
+    id: "just-seed-multitudes",
+    name: "Just Seed Multitudes",
+    summary: "64b · 3D split · (t+1)·R vs. seed(2) & JI 3:2",
+    description:
+      "Contrasts whole-word modular seed multitudes F2 = (t+1) * seed(1) (carry-coupled wavefold interference in Z1) against clean 2nd-harmonic wavelength resampling F3 = seed(2) and exact Just Intonation Perfect-Fifth nibble scaling F4 = just(F1, 3, 2) in Z2.",
+    amount: 4,
+    record: false,
+    autoLfo: true,
+    build: () => {
+      const N = 64;
+      return {
+        schema: PROJECT_SCHEMA,
+        app: PROJECT_APP,
+        savedAt: PRESET_SAVED_AT,
+        N,
+        view: {
+          lane: "1",
+          view3d: true,
+          split3d: true,
+          splitPair: ["1", "2"],
+          activePane: 0,
+          lfoMode: "clock",
+          lfoRate: 2,
+        },
+        lanes: {
+          "1": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+          "2": laneDoc({
+            a: zeroHex(N),
+            b: zeroHex(N),
+            binop: "xor",
+            focus: "z",
+          }),
+        },
+        frames: {
+          "1": {
+            hex: tableHex("sine", N),
+            expression: "seed(1)",
+            label: "1·R seed",
+            sourceNote: "width-adaptive R_sin(N) unit carrier",
+          },
+          "2": {
+            hex: zeroHex(N),
+            expression: "(t + 1) * F1",
+            label: "(t+1)·R",
+            sourceNote: "modular multitude cascade (carry wavefold)",
+          },
+          "3": {
+            hex: zeroHex(N),
+            expression: "seed(2)",
+            label: "harm 2×",
+            sourceNote: "2nd harmonic sin(2θ) (zero bit-bleed)",
+          },
+          "4": {
+            hex: zeroHex(N),
+            expression: "just(F1, 3, 2)",
+            label: "JI 3:2",
+            sourceNote: "Just Perfect Fifth Y-axis scaling",
+          },
+        },
+        routes: [
+          { from: "F1", to: "1.a", mix: "set" },
+          { from: "F2", to: "1.b", mix: "set" },
+          { from: "F3", to: "2.a", mix: "set" },
+          { from: "F4", to: "2.b", mix: "set" },
+        ],
+        parked: {
+          "1.a": zeroHex(N),
+          "1.b": zeroHex(N),
+          "2.a": zeroHex(N),
+          "2.b": zeroHex(N),
+        },
       };
     },
   },

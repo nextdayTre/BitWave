@@ -33,6 +33,14 @@
       (`A far`/`B far`, independent per pane) and its own `copy to…` menu; the
       truth table is a collapsible disclosure in the readout row, present in
       every view with its header always visible
+    · D56 header placement (author note 2026-11-29): the curated `presets…`
+      menu moves from `01 // SOURCE` into the top bar, between the
+      brand/tagline and the width slider, so it is available as a global
+      instrument picker; the preset documents and menu contract are unchanged
+    · D57: the opener is presented as a demo CTA (accent play chip + uppercase
+      label + disclosure caret) because presets are the tool's guided
+      introduction to LFO / expression modulations; choosing one still loads a
+      patch and drives the existing controls rather than moving them
     · F4 accessibility: every operand nibble is a focusable spinbutton (keyboard
       editing), the canvas has a live text alternative, there is one polite live
       region for committed changes, reduced motion is honoured and targets are
@@ -505,6 +513,23 @@ var S = {
 		rows: [],
 		nextStep: 1
 	},
+	chime: {
+		rx: false,
+		tx: false,
+		target: "auto",
+		txSource: "focus",
+		autoWidth: true,
+		rxCount: 0,
+		txCount: 0,
+		lastHex: null,
+		lastWidth: null,
+		preset: null,
+		lambda: 0,
+		kappa: 0,
+		sigma: 0,
+		xi: 1,
+		contact: false
+	},
 	expressionErrors: {},
 	drag: -1,
 	hoverReg: null,
@@ -837,12 +862,32 @@ function markDelays(routing, laneKeys = LANE_KEYS, freeKeys = []) {
 	};
 	for (const id of nodes) if (color.get(id) === 0) visit(id);
 }
+function nodeIdOf(node) {
+	return node.kind === "free" ? freeNodeId(node.key) : laneNodeId(node.key);
+}
+function canReach(edges, start, goal) {
+	const seen = /* @__PURE__ */ new Set([start]);
+	const stack = [start];
+	while (stack.length > 0) {
+		const cur = stack.pop();
+		for (const next of edges.get(cur) ?? []) {
+			if (next === goal) return true;
+			if (!seen.has(next)) {
+				seen.add(next);
+				stack.push(next);
+			}
+		}
+	}
+	return false;
+}
 /**
 * Dependency order over the unified graph (lanes ∪ free frames) for acyclic
 * (non-delayed) edges: a route X -> Y is applied after X has settled, so chains
 * resolve in one pass. `markDelays()` must run first (evaluateAll does).
+* Optional `extraDeps` (e.g. expression-referenced frames) are added whenever
+* acyclic so cross-frame expression pipelines also settle in one tick.
 */
-function topoOrderNodes(routing, laneKeys = LANE_KEYS, freeKeys = []) {
+function topoOrderNodes(routing, laneKeys = LANE_KEYS, freeKeys = [], extraDeps) {
 	const nodes = allNodeIds(laneKeys, freeKeys);
 	const color = /* @__PURE__ */ new Map();
 	const edges = /* @__PURE__ */ new Map();
@@ -851,6 +896,15 @@ function topoOrderNodes(routing, laneKeys = LANE_KEYS, freeKeys = []) {
 		edges.set(id, []);
 	}
 	for (const route of routing.routes) if (!route.delay) edges.get(portNodeId(route.from))?.push(portNodeId(route.to));
+	if (extraDeps) for (const dep of extraDeps) {
+		const src = nodeIdOf(dep.from);
+		const dst = nodeIdOf(dep.to);
+		if (src === dst || !edges.has(src) || !edges.has(dst)) continue;
+		const list = edges.get(src);
+		if (list.includes(dst)) continue;
+		if (canReach(edges, dst, src)) continue;
+		list.push(dst);
+	}
 	const order = [];
 	const visit = (nodeId) => {
 		color.set(nodeId, 1);
@@ -893,7 +947,7 @@ function evaluateAll(routing, lanes, N, hooks, freeFrames) {
 	const laneKeys = laneKeysOf(lanes);
 	const freeKeys = freeFrameKeysOf(freeFrames);
 	markDelays(routing, laneKeys, freeKeys);
-	const order = topoOrderNodes(routing, laneKeys, freeKeys);
+	const order = topoOrderNodes(routing, laneKeys, freeKeys, hooks?.extraDeps);
 	const delayed = /* @__PURE__ */ new Map();
 	for (const route of routing.routes) if (route.delay) delayed.set(route.id, readSourcePort(lanes, route.from, freeFrames).slice());
 	for (const node of order) if (node.kind === "lane") {
@@ -925,6 +979,36 @@ function remapParked(routing, oldN, newN) {
 		const values = remapNibbles(bitsToNibbles(bits, oldN), oldN, newN);
 		routing.parked.set(key, nibblesToBits(values, newN));
 	}
+}
+// src/core/seed-scale.ts
+/**
+* Natural Just Intonation, proportional seed scaling (`1 R / 2 R / (N+1) R`),
+* Sentinel octave factoring, and rotational Hex-RGB chroma coordinates.
+*
+* DOM-free and deterministic — see `docs/BITWAVE-SEED-CALCULUS.md` §5 and
+* `docs/COLOR-PHASE-AXIS.md` §3/§8. All arbitrary-size integer scaling uses
+* exact `BigInt` arithmetic so super-width values (e.g. 512-bit squares of
+* `secp256k1`) factor cleanly against a fixed-width carrier `R_sin(W)` with
+* zero float64 overflow.
+*/
+function assertNibbleWidth(width, where) {
+	if (!Number.isInteger(width) || width < 4 || width % 4 !== 0) throw new RangeError(`${where}: width must be a positive multiple of 4 bits`);
+	return width >> 2;
+}
+/**
+* Exact `width`-bit circular Sine carrier `R_sin(W)^(cycles)`.
+* For `cycles = 1`, bit-identical to `TABLES.sine` in `src/core/ops.ts` across all widths.
+*/
+function seedCarrierWord(width, cycles = 1) {
+	const count = assertNibbleWidth(width, "seedCarrierWord");
+	if (!Number.isInteger(cycles)) throw new RangeError("seedCarrierWord: cycles must be an integer");
+	let out = 0n;
+	for (let j = 0; j < count; j += 1) {
+		const phaseIdx = (cycles * j % count + count) % count;
+		const nib = clampNib(7.5 + 7.5 * Math.sin(2 * Math.PI * phaseIdx / count));
+		out = out << 4n | BigInt(nib & 15);
+	}
+	return out;
 }
 // src/core/expression.ts
 /**
@@ -990,6 +1074,10 @@ var ExpressionError = class extends Error {
 };
 var ZERO = {
 	n: 0n,
+	d: 1n
+};
+var ONE = {
+	n: 1n,
 	d: 1n
 };
 function absBig(value) {
@@ -1355,14 +1443,42 @@ var Parser = class {
 		fail("E_EXPR_SYNTAX", "expected a number, name or '('", void 0, token.pos);
 	}
 };
-var FUNCTIONS = /* @__PURE__ */ new Set([
+var EXPRESSION_FUNCTIONS = [
 	"floor",
 	"ceil",
 	"round",
 	"abs",
 	"min",
-	"max"
-]);
+	"max",
+	"rol",
+	"ror",
+	"conj",
+	"anti",
+	"lerp",
+	"collapse",
+	"attract",
+	"cavity",
+	"tent",
+	"fold",
+	"nib",
+	"tap",
+	"tapb",
+	"seed",
+	"just"
+];
+var FUNCTIONS = new Set(EXPRESSION_FUNCTIONS);
+function unitFloatToRational(value) {
+	if (typeof value !== "number" || !Number.isFinite(value)) return ZERO;
+	return rational(BigInt(Math.round(Math.max(0, Math.min(1, value)) * 1e3)), 1000n);
+}
+function sigmaToRational(value) {
+	if (typeof value !== "number" || !Number.isFinite(value)) return ZERO;
+	return rational(BigInt(Math.max(-24, Math.min(64, Math.round(value)))), 1n);
+}
+function xiToRational(value) {
+	if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return ONE;
+	return rational(BigInt(Math.round(Math.max(.001, Math.min(1e6, value)) * 1e3)), 1000n);
+}
 /**
 * Deterministic hint for an unknown name: list the frame names the environment
 * actually provides. A dynamic-lane environment names eight or thirteen lanes;
@@ -1370,10 +1486,18 @@ var FUNCTIONS = /* @__PURE__ */ new Set([
 */
 function frameNameHint(env) {
 	const names = Object.keys(env.frames).sort();
-	return `${names.length === 0 ? "this environment has no frame names" : `frame names are ${names.join(", ")}`}; the width is N; log frames are log.<name>`;
+	return `${names.length === 0 ? "this environment has no frame names" : `frame names are ${names.join(", ")}`}; width is N; clock tick is t; chime.lambda/kappa/sigma/xi; log.<name>`;
 }
 function lookupName(name, env) {
 	if (name === "N") return rational(BigInt(env.width), 1n);
+	if (name === "t") {
+		const tick = typeof env.tick === "number" && Number.isInteger(env.tick) && env.tick >= 0 ? env.tick : 0;
+		return rational(BigInt(tick), 1n);
+	}
+	if (name === "chime.lambda") return unitFloatToRational(env.chime?.lambda);
+	if (name === "chime.kappa") return unitFloatToRational(env.chime?.kappa);
+	if (name === "chime.sigma") return sigmaToRational(env.chime?.sigma);
+	if (name === "chime.xi") return xiToRational(env.chime?.xi);
 	if (name.startsWith("log.")) {
 		const frame = name.slice(4);
 		if (!env.log || !Object.hasOwn(env.log, frame)) fail("E_EXPR_UNKNOWN_NAME", `log.${frame} is not available`, "the log is empty until the first recorded update");
@@ -1393,8 +1517,72 @@ function shiftCount(value) {
 	if (count > BigInt(EXPRESSION_LIMITS.shift)) fail("E_EXPR_TOO_LARGE", `shift count exceeds ${EXPRESSION_LIMITS.shift}`);
 	return count;
 }
+function clampUnitRational(value) {
+	if (value.n <= 0n) return ZERO;
+	if (value.n >= value.d) return ONE;
+	return value;
+}
+function rotateWordLeft(word, shift, width) {
+	const W = BigInt(width);
+	const k = (shift % W + W) % W;
+	if (k === 0n) return word;
+	const mask = (1n << W) - 1n;
+	return (word << k | word >> W - k) & mask;
+}
+function nibbleCountOf(env, what) {
+	if (env.width < 4 || env.width % 4 !== 0) fail("E_EXPR_DOMAIN", `${what}() requires width to be a positive multiple of 4 bits`);
+	return env.width >> 2;
+}
+/** Extract MSB-first nibble array [0..15] from an unsigned N-bit word. */
+function wordToNibbles(word, count) {
+	const out = new Array(count);
+	let cur = word;
+	for (let j = count - 1; j >= 0; j -= 1) {
+		out[j] = Number(cur & 15n);
+		cur >>= 4n;
+	}
+	return out;
+}
+/** Pack MSB-first nibble array [0..15] into an unsigned N-bit word. */
+function nibblesToWord(nibbles) {
+	let out = 0n;
+	for (let j = 0; j < nibbles.length; j += 1) out = out << 4n | BigInt(nibbles[j] & 15);
+	return out;
+}
+function clampNibbleBig(v) {
+	if (v <= 0n) return 0;
+	if (v >= 15n) return 15;
+	return Number(v);
+}
+/** Per-nibble exact-rational linear homotopy clamped to [0, 15]. */
+function lerpWords(aWord, bWord, u, count) {
+	const clamped = clampUnitRational(u);
+	if (clamped.n === 0n) return aWord;
+	if (clamped.n === clamped.d) return bWord;
+	const aNibs = wordToNibbles(aWord, count);
+	const bNibs = wordToNibbles(bWord, count);
+	const d = clamped.d;
+	const un = clamped.n;
+	const oneMinus = d - un;
+	const out = new Array(count);
+	for (let j = 0; j < count; j += 1) {
+		const num = BigInt(aNibs[j]) * oneMinus + BigInt(bNibs[j]) * un;
+		out[j] = clampNibbleBig(roundOf({
+			n: num,
+			d
+		}));
+	}
+	return nibblesToWord(out);
+}
+/** Cyclic nibble index readout (0 = MSB, wraps modulo M = width/4). */
+function cyclicNibble(word, index, count) {
+	const m = BigInt(count);
+	const j = Number((index % m + m) % m);
+	const shift = BigInt((count - 1 - j) * 4);
+	return Number(word >> shift & 15n);
+}
 function callFunction(name, args, env) {
-	if (!FUNCTIONS.has(name)) fail("E_EXPR_UNKNOWN_NAME", `unknown function: ${name}`, "supported: floor, ceil, round, abs, min, max");
+	if (!FUNCTIONS.has(name)) fail("E_EXPR_UNKNOWN_NAME", `unknown function: ${name}`, `supported: ${EXPRESSION_FUNCTIONS.join(", ")}`);
 	if (name === "floor" || name === "ceil" || name === "round" || name === "abs") {
 		if (args.length !== 1) fail("E_EXPR_SYNTAX", `${name}() takes exactly one argument`);
 		if (name === "floor") return rational(floorOf(args[0]), 1n);
@@ -1402,13 +1590,101 @@ function callFunction(name, args, env) {
 		if (name === "round") return rational(roundOf(args[0]), 1n);
 		return args[0].n < 0n ? ratNeg(args[0]) : args[0];
 	}
-	if (args.length < 1) fail("E_EXPR_SYNTAX", `${name}() takes at least one argument`);
-	let best = args[0];
-	for (const arg of args.slice(1)) {
-		const cmp = ratCmp(arg, best);
-		if (name === "min" ? cmp < 0 : cmp > 0) best = arg;
+	if (name === "min" || name === "max") {
+		if (args.length < 1) fail("E_EXPR_SYNTAX", `${name}() takes at least one argument`);
+		let best = args[0];
+		for (const arg of args.slice(1)) {
+			const cmp = ratCmp(arg, best);
+			if (name === "min" ? cmp < 0 : cmp > 0) best = arg;
+		}
+		return best;
 	}
-	return best;
+	if (name === "rol" || name === "ror") {
+		if (args.length !== 2) fail("E_EXPR_SYNTAX", `${name}() takes exactly two arguments: ${name}(word, bits)`);
+		const word = wordOf(args[0], env, name);
+		const k = intOf(args[1], `${name} shift`);
+		return rational(rotateWordLeft(word, name === "rol" ? k : -k, env.width), 1n);
+	}
+	if (name === "conj") {
+		if (args.length !== 1) fail("E_EXPR_SYNTAX", "conj() takes exactly one argument");
+		const count = nibbleCountOf(env, "conj");
+		const nibs = wordToNibbles(wordOf(args[0], env, "conj"), count);
+		nibs.reverse();
+		return rational(nibblesToWord(nibs), 1n);
+	}
+	if (name === "anti") {
+		if (args.length !== 1) fail("E_EXPR_SYNTAX", "anti() takes exactly one argument");
+		const count = nibbleCountOf(env, "anti");
+		const nibs = wordToNibbles(wordOf(args[0], env, "anti"), count);
+		for (let j = 0; j < count; j += 1) nibs[j] = 16 - nibs[j] & 15;
+		return rational(nibblesToWord(nibs), 1n);
+	}
+	if (name === "tent") {
+		if (args.length !== 1) fail("E_EXPR_SYNTAX", "tent() takes exactly one argument");
+		const count = nibbleCountOf(env, "tent");
+		const nibs = wordToNibbles(wordOf(args[0], env, "tent"), count);
+		for (let j = 0; j < count; j += 1) {
+			const v = nibs[j];
+			nibs[j] = v < 8 ? v << 1 : 31 - (v << 1);
+		}
+		return rational(nibblesToWord(nibs), 1n);
+	}
+	if (name === "fold") {
+		if (args.length !== 1) fail("E_EXPR_SYNTAX", "fold() takes exactly one argument");
+		const count = nibbleCountOf(env, "fold");
+		const nibs = wordToNibbles(wordOf(args[0], env, "fold"), count);
+		for (let j = 0; j < count; j += 1) nibs[j] = nibs[j] ^ j & 15;
+		return rational(nibblesToWord(nibs), 1n);
+	}
+	if (name === "lerp" || name === "attract") {
+		if (args.length !== 3) fail("E_EXPR_SYNTAX", `${name}() takes three arguments: ${name}(a, b, u)`);
+		const count = nibbleCountOf(env, name);
+		return rational(lerpWords(wordOf(args[0], env, name), wordOf(args[1], env, name), args[2], count), 1n);
+	}
+	if (name === "collapse") {
+		if (args.length !== 2) fail("E_EXPR_SYNTAX", "collapse() takes two arguments: collapse(word, lambda)");
+		const count = nibbleCountOf(env, "collapse");
+		return rational(lerpWords(wordOf(args[0], env, "collapse"), nibblesToWord(new Array(count).fill(8)), args[1], count), 1n);
+	}
+	if (name === "cavity") {
+		if (args.length !== 2) fail("E_EXPR_SYNTAX", "cavity() takes two arguments: cavity(word, eta)");
+		const count = nibbleCountOf(env, "cavity");
+		const nibs = wordToNibbles(wordOf(args[0], env, "cavity"), count);
+		const eta = clampUnitRational(args[1]);
+		const threshold = 8n * eta.n;
+		const denom = eta.d;
+		for (let j = 0; j < count; j += 1) if (BigInt(Math.abs(nibs[j] - 8)) * denom > threshold) nibs[j] = 15 - nibs[j];
+		return rational(nibblesToWord(nibs), 1n);
+	}
+	if (name === "nib" || name === "tap" || name === "tapb") {
+		if (args.length !== 2) fail("E_EXPR_SYNTAX", `${name}() takes two arguments: ${name}(word, index)`);
+		const count = nibbleCountOf(env, name);
+		const v = cyclicNibble(wordOf(args[0], env, name), intOf(args[1], `${name} index`), count);
+		if (name === "nib") return rational(BigInt(v), 1n);
+		if (name === "tap") return rational(BigInt(v), 15n);
+		return rational(BigInt(v - 8), 8n);
+	}
+	if (name === "seed") {
+		if (args.length > 1) fail("E_EXPR_SYNTAX", "seed() takes zero or one argument: seed() or seed(cycles)");
+		nibbleCountOf(env, "seed");
+		const cyclesBig = args.length === 1 ? intOf(args[0], "seed cycles") : 1n;
+		if (absBig(cyclesBig) > BigInt(EXPRESSION_LIMITS.shift)) fail("E_EXPR_TOO_LARGE", `seed cycles exceeds ${EXPRESSION_LIMITS.shift}`);
+		return rational(seedCarrierWord(env.width, Number(cyclesBig)), 1n);
+	}
+	if (name === "just") {
+		if (args.length !== 2 && args.length !== 3) fail("E_EXPR_SYNTAX", "just() takes two or three arguments: just(word, ratio) or just(word, num, den)");
+		const count = nibbleCountOf(env, "just");
+		const nibs = wordToNibbles(wordOf(args[0], env, "just"), count);
+		const ratio = args.length === 2 ? args[1] : ratDiv(args[1], args[2]);
+		if (ratio.n < 0n) fail("E_EXPR_DOMAIN", "just() ratio must be non-negative");
+		const out = new Array(count);
+		for (let j = 0; j < count; j += 1) out[j] = clampNibbleBig(roundOf({
+			n: BigInt(nibs[j]) * ratio.n,
+			d: ratio.d
+		}));
+		return rational(nibblesToWord(out), 1n);
+	}
+	fail("E_EXPR_UNKNOWN_NAME", `unknown function: ${name}`);
 }
 function evalNode(node, env) {
 	switch (node.kind) {
@@ -1478,6 +1754,40 @@ function evaluateCompiled(compiled, env) {
 /** Compile and evaluate in one call (the convenience path used by tests/tools). */
 function evaluateExpression(source, env) {
 	return evaluateCompiled(compileExpression(source), env);
+}
+function collectNodeNames(node, out) {
+	switch (node.kind) {
+		case "number": return;
+		case "name":
+			if (node.name !== "N" && node.name !== "t" && !node.name.startsWith("log.") && !node.name.startsWith("chime.")) out.add(node.name);
+			return;
+		case "unary":
+			collectNodeNames(node.operand, out);
+			return;
+		case "binary":
+			collectNodeNames(node.left, out);
+			collectNodeNames(node.right, out);
+			return;
+		case "call":
+			for (const arg of node.args) collectNodeNames(arg, out);
+			return;
+	}
+}
+/**
+* Extract sorted unique current-frame names referenced by an expression.
+* Ignores `N`, `t`, `log.*`, and `chime.*`; returns `[]` for invalid syntax so
+* callers (such as topological ordering) never throw.
+*/
+function expressionDependencies(source) {
+	if (typeof source !== "string" || source.trim() === "") return [];
+	try {
+		const compiled = compileExpression(source);
+		const names = /* @__PURE__ */ new Set();
+		collectNodeNames(compiled.ast, names);
+		return [...names].sort();
+	} catch {
+		return [];
+	}
 }
 function recordCount() {
 	return S.record.rows.length;
@@ -1616,8 +1926,59 @@ function frameWords(lanes, N, freeFrames = coreFreeFrames()) {
 function recordExpressionError(name, error) {
 	S.expressionErrors[name] = error instanceof Error ? error.message : "invalid expression";
 }
+function nodeForFrameName(name) {
+	const fk = freeFrameKeyFromName(name);
+	if (fk !== null) return S.freeFrames[fk] ? {
+		kind: "free",
+		key: fk
+	} : null;
+	const ref = frameRefFromName$1(name, 8);
+	if (ref && S.lanes[ref.lane]) return {
+		kind: "lane",
+		key: ref.lane
+	};
+	return null;
+}
+/** Collect AST-referenced frame dependencies across all live lane and free-frame expressions. */
+function collectExpressionDeps() {
+	const deps = [];
+	for (const laneKey of liveLaneKeys()) {
+		const sl = S.lanes[laneKey];
+		const to = {
+			kind: "lane",
+			key: laneKey
+		};
+		for (const frame of ["a", "b"]) {
+			const text = sl.expressions[frame];
+			if (text.trim() === "") continue;
+			for (const refName of expressionDependencies(text)) {
+				const from = nodeForFrameName(refName);
+				if (from) deps.push({
+					from,
+					to
+				});
+			}
+		}
+	}
+	for (const freeKey of liveFreeFrameKeys()) {
+		const ff = S.freeFrames[freeKey];
+		if (ff.expression.trim() === "") continue;
+		const to = {
+			kind: "free",
+			key: freeKey
+		};
+		for (const refName of expressionDependencies(ff.expression)) {
+			const from = nodeForFrameName(refName);
+			if (from) deps.push({
+				from,
+				to
+			});
+		}
+	}
+	return deps;
+}
 /** Apply one lane operand expression source, if present. */
-function applyExpression(laneKey, frame, lanes, N) {
+function applyExpression(laneKey, frame, lanes, N, freeFrames) {
 	const sl = S.lanes[laneKey];
 	const text = sl.expressions[frame];
 	if (text.trim() === "") return;
@@ -1626,8 +1987,15 @@ function applyExpression(laneKey, frame, lanes, N) {
 	try {
 		bigToReg(evaluateExpression(text, {
 			width: N,
-			frames: frameWords(lanes, N),
-			log: lastLog() ?? void 0
+			frames: frameWords(lanes, N, freeFrames),
+			log: lastLog() ?? void 0,
+			tick: S.lfo.t,
+			chime: {
+				lambda: S.chime.lambda,
+				kappa: S.chime.kappa,
+				sigma: S.chime.sigma,
+				xi: S.chime.xi
+			}
 		}), reg.bits, N);
 	} catch (error) {
 		recordExpressionError(name, error);
@@ -1643,7 +2011,14 @@ function applyFreeExpression(freeKey, lanes, freeFrames, N) {
 		bigToReg(evaluateExpression(text, {
 			width: N,
 			frames: frameWords(lanes, N, freeFrames),
-			log: lastLog() ?? void 0
+			log: lastLog() ?? void 0,
+			tick: S.lfo.t,
+			chime: {
+				lambda: S.chime.lambda,
+				kappa: S.chime.kappa,
+				sigma: S.chime.sigma,
+				xi: S.chime.xi
+			}
 		}), ff.reg.bits, N);
 	} catch (error) {
 		recordExpressionError(freeFrameName(freeKey), error);
@@ -1654,9 +2029,11 @@ function evaluate(instant = false) {
 	S.expressionErrors = {};
 	const lanes = coreLanes();
 	const freeFrames = coreFreeFrames();
+	const extraDeps = collectExpressionDeps();
 	evaluateAll(routing, lanes, S.N, {
-		applyExpression,
-		applyFreeExpression
+		applyExpression: (laneKey, frame, lMap, n) => applyExpression(laneKey, frame, lMap, n, freeFrames),
+		applyFreeExpression,
+		extraDeps
 	}, freeFrames);
 	for (const key of liveLaneKeys()) {
 		const sl = S.lanes[key];
@@ -4325,10 +4702,12 @@ function createControls(deps) {
 		if (!S.lfo.on) return;
 		store.patch(() => {
 			S.lfo.on = false;
+			S.lfo.t = 0;
 			lfoBtn.setAttribute("aria-pressed", "false");
 			const snap = S.lfo.base;
 			if (snap) {
-				if (S.lfo.mode !== "csvStep") {
+				if (S.lfo.mode === "clock") evaluate();
+				else if (S.lfo.mode !== "csvStep") {
 					for (const k of liveLaneKeys()) {
 						const sl = S.lanes[k];
 						if (snap[k]) {
@@ -4368,6 +4747,15 @@ function createControls(deps) {
 	function lfoTick() {
 		if (S.lfo.mode === "csvStep") {
 			if (DEMO.rows && DEMO.rows.length) applyExample(DEMO.i + 1, false, true);
+			return;
+		}
+		if (S.lfo.mode === "clock") {
+			store.patch(() => {
+				S.lfo.t++;
+				evaluate();
+				renderStrip();
+				updateReadouts();
+			});
 			return;
 		}
 		const base = S.lfo.base;
@@ -4484,7 +4872,7 @@ function createControls(deps) {
 		stripEl.dataset.edit = label;
 		if (hintEl) hintEl.textContent = !editable ? `${label} is derived — read-only` : driven ? `${label} is driven by ${activeDriverName()} — unplug in sources` : "drag a nibble · click a bit · Tab to edit";
 		lfoBSel.value = curLane().lfoB;
-		lfoBSel.hidden = freeOn || S.lfo.mode === "csvStep" || !S.view3d && !S.showB;
+		lfoBSel.hidden = freeOn || S.lfo.mode === "csvStep" || S.lfo.mode === "clock" || !S.view3d && !S.showB;
 	}
 	const sizeInput = document.getElementById("size");
 	const sizeOut = document.getElementById("sizeOut");
@@ -6074,7 +6462,8 @@ var LFO_MODES$1 = [
 	"rotcw",
 	"rotccw",
 	"slide",
-	"csvStep"
+	"csvStep",
+	"clock"
 ];
 function lenientFocus(value) {
 	return value === "a" || value === "b" || value === "z" ? value : DEFAULT_FOCUS;
@@ -6393,7 +6782,7 @@ var stringifyProject = (doc) => JSON.stringify(doc, null, 2);
 */
 var TOOL_ID = "bitwave";
 var TOOL_TITLE = "BitWave";
-var TOOLSET_VERSION = "1.6.1";
+var TOOLSET_VERSION = "1.7.0";
 /** Fixed timestamp for canonical share documents (links never carry `savedAt`). */
 var CANONICAL_SAVED_AT = "1970-01-01T00:00:00.000Z";
 var WIDTHS = SIZES$1;
@@ -6413,7 +6802,8 @@ var LFO_MODES = [
 	"rotcw",
 	"rotccw",
 	"slide",
-	"csvStep"
+	"csvStep",
+	"clock"
 ];
 var LFO_RATES = [
 	1,
@@ -7692,7 +8082,13 @@ function getManifest() {
 			"the URL is the UI state and reload reproduces the view",
 			"default rendered instrument is unchanged by the agent layer"
 		],
-		relatedTools: []
+		relatedTools: [{
+			id: "ramanujan-chime",
+			title: "The Ramanujan Chime",
+			relation: "bidirectional register & collapse/attract telemetry loop",
+			transport: "BroadcastChannel('bitwave-feed')",
+			status: "live"
+		}]
 	};
 }
 var PATCH_KEYS = [
@@ -8540,7 +8936,7 @@ function toolDefinitions() {
 	}));
 }
 function createAgentBridge(deps) {
-	const { store, share, selectLane, selectFrame, selectFreeFrame, addFreeFrame: addFreeFrameImpl, removeFreeFrame: removeFreeFrameImpl, setFreeFrameMeta: setFreeFrameMetaImpl, setView: applyView, resizeRegister, setSize, chooseBinop, lfoStart, lfoStop, syncLfoUi, loadCSV, applyExample, resetInstrument, syncEditUi, setExpression: applyExpressionSource, setSource: applySourceSource, startRecording, stopRecording, skipRecordSnapshot, readLog } = deps;
+	const { store, share, selectLane, selectFrame, selectFreeFrame, addFreeFrame: addFreeFrameImpl, removeFreeFrame: removeFreeFrameImpl, setFreeFrameMeta: setFreeFrameMetaImpl, setView: applyView, resizeRegister, setSize, chooseBinop, lfoStart, lfoStop, syncLfoUi, loadCSV, applyExample, resetInstrument, syncEditUi, setExpression: applyExpressionSource, setSource: applySourceSource, startRecording, stopRecording, skipRecordSnapshot, readLog, chimeLink } = deps;
 	/** Subscriber set; each listener is wrapped so one thrower cannot break others. */
 	const subscribers = /* @__PURE__ */ new Set();
 	let installed = null;
@@ -9073,6 +9469,68 @@ function createAgentBridge(deps) {
 			widths: columns.map((_, ci) => columnWidth(DEMO.rows, ci))
 		};
 	}
+	function getChimeLink() {
+		if (!chimeLink || typeof chimeLink.getState !== "function") return null;
+		return chimeLink.getState();
+	}
+	function setChimeLink(patch) {
+		if (!chimeLink || typeof chimeLink.configure !== "function") return failure("E_BAD_STATE", "chime link is unavailable");
+		const res = chimeLink.configure(patch);
+		if (!res.ok) return {
+			ok: false,
+			error: res.error,
+			link: res.link,
+			state: currentState()
+		};
+		return {
+			ok: true,
+			link: res.link,
+			state: currentState(),
+			warnings: []
+		};
+	}
+	function sendToChime() {
+		if (!chimeLink || typeof chimeLink.sendNow !== "function") return failure("E_BAD_STATE", "chime link is unavailable");
+		const res = chimeLink.sendNow({
+			silent: false,
+			dedupe: false
+		});
+		if (!res.ok) return {
+			ok: false,
+			error: res.error,
+			link: res.link,
+			state: currentState()
+		};
+		return {
+			ok: true,
+			frame: res.frame,
+			posted: res.posted,
+			message: res.message,
+			link: res.link,
+			state: currentState(),
+			warnings: []
+		};
+	}
+	function receiveChime(msg) {
+		if (!chimeLink || typeof chimeLink.receive !== "function") return failure("E_BAD_STATE", "chime link is unavailable");
+		const res = chimeLink.receive(msg);
+		if (!res.ok) return {
+			ok: false,
+			error: res.error,
+			link: res.link,
+			state: currentState()
+		};
+		return {
+			ok: true,
+			frame: res.frame,
+			width: res.width,
+			hex: res.hex,
+			created: res.created,
+			link: res.link,
+			state: currentState(),
+			warnings: []
+		};
+	}
 	function getDeeplink() {
 		try {
 			share.update();
@@ -9110,6 +9568,10 @@ function createAgentBridge(deps) {
 			ready: true,
 			getState: currentState,
 			getDataset,
+			getChimeLink,
+			setChimeLink,
+			sendToChime,
+			receiveChime,
 			getManifest,
 			tools: toolDefinitions,
 			call: (name, args) => callTool(name, args),
@@ -9272,7 +9734,7 @@ function createPresetsMenu(deps) {
 	menu.className = "presets-menu";
 	menu.hidden = true;
 	menu.setAttribute("role", "menu");
-	menu.setAttribute("aria-label", "analytical presets");
+	menu.setAttribute("aria-label", "preset demos — pre-programmed LFO and expression modulations");
 	const buttons = presets.map((preset) => {
 		const el = document.createElement("button");
 		el.type = "button";
@@ -9295,7 +9757,7 @@ function createPresetsMenu(deps) {
 		menu.appendChild(el);
 		return el;
 	});
-	(document.querySelector(".controls") || document.body).appendChild(menu);
+	(button.closest("header") || document.body).appendChild(menu);
 	let open = false;
 	function position() {
 		menu.hidden = false;
@@ -9368,6 +9830,185 @@ function createPresetsMenu(deps) {
 		isOpen: () => open
 	};
 }
+// src/ui/chime-panel.js
+/**
+* Transient Ramanujan Chime Link panel (`#chimePanel`) opened from `01 // SOURCE`.
+*
+* Follows the exact D25 panel contract as `src/ui/source-table.js`:
+*   - hidden on boot (zero layout/pixel impact until opened)
+*   - closes on Esc, outside click, or switching to Frames view
+*   - dynamically lists live Free Frames (`F1`–`F16`) and Lane frames for RX/TX
+*/
+function createChimePanel(deps) {
+	const { chimeLink } = deps;
+	const btn = document.getElementById("chimeBtn");
+	const panel = document.getElementById("chimePanel");
+	const closeBtn = document.getElementById("chimeClose");
+	const originEl = document.getElementById("chimeOrigin");
+	const rxBtn = document.getElementById("chimeRxBtn");
+	const targetSel = document.getElementById("chimeTargetSel");
+	const autoWidthCb = document.getElementById("chimeAutoWidth");
+	const telemetryEl = document.getElementById("chimeTelemetry");
+	const sendBtn = document.getElementById("chimeSendBtn");
+	const txBtn = document.getElementById("chimeTxBtn");
+	const txSourceSel = document.getElementById("chimeTxSourceSel");
+	const statusEl = document.getElementById("chimeStatus");
+	if (!btn || !panel) return {
+		open: () => {},
+		close: () => {},
+		render: () => {},
+		isOpen: () => false
+	};
+	function option(value, label) {
+		const opt = document.createElement("option");
+		opt.value = value;
+		opt.textContent = label;
+		return opt;
+	}
+	function populateSelects(linkState) {
+		targetSel.textContent = "";
+		targetSel.appendChild(option("auto", "auto · F1 (chime)"));
+		targetSel.appendChild(option("focus", "focus · active frame"));
+		const freeKeys = liveFreeFrameKeys();
+		if (freeKeys.length > 0) {
+			const grp = document.createElement("optgroup");
+			grp.label = "free frames";
+			for (const fk of freeKeys) {
+				const ff = S.freeFrames[fk];
+				const name = freeFrameName(fk);
+				grp.appendChild(option(name, ff.label ? `${name} · ${ff.label}` : name));
+			}
+			targetSel.appendChild(grp);
+		}
+		const laneGrp = document.createElement("optgroup");
+		laneGrp.label = "lane operands";
+		for (const lk of liveLaneKeys()) for (const op of ["a", "b"]) {
+			const name = frameName$1(lk, op);
+			laneGrp.appendChild(option(name, `Lane ${lk} · ${name}`));
+		}
+		targetSel.appendChild(laneGrp);
+		targetSel.value = linkState.target;
+		if (targetSel.value !== linkState.target) targetSel.value = "auto";
+		txSourceSel.textContent = "";
+		txSourceSel.appendChild(option("focus", "focus · active frame / lane"));
+		if (freeKeys.length > 0) {
+			const grp = document.createElement("optgroup");
+			grp.label = "free frames";
+			for (const fk of freeKeys) {
+				const ff = S.freeFrames[fk];
+				const name = freeFrameName(fk);
+				grp.appendChild(option(name, ff.label ? `${name} · ${ff.label}` : name));
+			}
+			txSourceSel.appendChild(grp);
+		}
+		const txLaneGrp = document.createElement("optgroup");
+		txLaneGrp.label = "lane frames";
+		for (const lk of liveLaneKeys()) for (const fr of [
+			"a",
+			"b",
+			"z"
+		]) {
+			const name = frameName$1(lk, fr);
+			txLaneGrp.appendChild(option(name, `Lane ${lk} · ${name}`));
+		}
+		txSourceSel.appendChild(txLaneGrp);
+		txSourceSel.value = linkState.txSource;
+		if (txSourceSel.value !== linkState.txSource) txSourceSel.value = "focus";
+	}
+	function render(linkState = chimeLink.getState()) {
+		const active = linkState.rx || linkState.tx;
+		btn.classList.toggle("on", active);
+		btn.title = active ? `Chime link active (${linkState.rx ? "RX" : ""}${linkState.rx && linkState.tx ? "+" : ""}${linkState.tx ? "TX" : ""}) · ${linkState.rxCount} rx · ${linkState.txCount} tx` : "Live bidirectional link with The Ramanujan Chime (BroadcastChannel)";
+		if (originEl) {
+			if (!linkState.supported) {
+				originEl.hidden = false;
+				originEl.textContent = "BroadcastChannel unavailable in this browser context; bridge & postMessage remain active.";
+			} else if (linkState.isFileOrigin) {
+				originEl.hidden = false;
+				originEl.textContent = "Opened via file:// — browsers isolate BroadcastChannel across file tabs. Serve both apps on the same http://localhost origin for live tab-to-tab streaming.";
+			} else originEl.hidden = true;
+		}
+		rxBtn.setAttribute("aria-pressed", String(linkState.rx));
+		rxBtn.classList.toggle("on", linkState.rx);
+		rxBtn.textContent = linkState.rx ? "RX armed" : "RX off";
+		txBtn.setAttribute("aria-pressed", String(linkState.tx));
+		txBtn.classList.toggle("on", linkState.tx);
+		txBtn.textContent = linkState.tx ? "auto TX on" : "auto TX off";
+		autoWidthCb.checked = linkState.autoWidth;
+		if (!panel.hidden) populateSelects(linkState);
+		const lam = linkState.lambda.toFixed(2);
+		const kap = linkState.kappa.toFixed(2);
+		const sigTag = linkState.sigma ? ` σ=${linkState.sigma > 0 ? "+" : ""}${linkState.sigma}` : "";
+		if (linkState.lastHex) {
+			const hexShort = linkState.lastHex.length > 16 ? `${linkState.lastHex.slice(0, 16)}…` : linkState.lastHex;
+			const parts = [`${linkState.lastWidth ?? S.N}b ${hexShort}`, `λ=${lam} κ=${kap}${sigTag}`];
+			if (linkState.preset !== null) parts.unshift(`P${linkState.preset}`);
+			if (linkState.contact) parts.push("bow");
+			telemetryEl.textContent = parts.join(" · ");
+		} else telemetryEl.textContent = `waiting for bitwave-chime-out · λ=${lam} κ=${kap}${sigTag}`;
+		const modeTag = linkState.rx && linkState.tx ? "two-way live" : linkState.rx ? "RX armed" : linkState.tx ? "auto TX" : "dormant";
+		statusEl.textContent = `${modeTag} · ${linkState.rxCount} rx · ${linkState.txCount} tx`;
+	}
+	function openPanel() {
+		panel.hidden = false;
+		btn.setAttribute("aria-expanded", "true");
+		render();
+		rxBtn.focus();
+	}
+	function closePanel(returnFocus = false) {
+		if (panel.hidden) return;
+		panel.hidden = true;
+		btn.setAttribute("aria-expanded", "false");
+		if (returnFocus) btn.focus();
+	}
+	btn.addEventListener("click", () => panel.hidden ? openPanel() : closePanel(true));
+	closeBtn.addEventListener("click", () => closePanel(true));
+	rxBtn.addEventListener("click", () => {
+		chimeLink.configure({ rx: !S.chime.rx });
+	});
+	txBtn.addEventListener("click", () => {
+		const next = !S.chime.tx;
+		chimeLink.configure({ tx: next });
+		if (next) chimeLink.sendNow({
+			silent: false,
+			dedupe: false
+		});
+	});
+	sendBtn.addEventListener("click", () => {
+		chimeLink.sendNow({
+			silent: false,
+			dedupe: false
+		});
+	});
+	targetSel.addEventListener("change", () => {
+		chimeLink.configure({ target: targetSel.value });
+	});
+	txSourceSel.addEventListener("change", () => {
+		chimeLink.configure({ txSource: txSourceSel.value });
+	});
+	autoWidthCb.addEventListener("change", () => {
+		chimeLink.configure({ autoWidth: autoWidthCb.checked });
+	});
+	document.addEventListener("pointerdown", (e) => {
+		if (panel.hidden) return;
+		if (panel.contains(e.target) || e.target === btn) return;
+		closePanel(false);
+	});
+	window.addEventListener("keydown", (e) => {
+		if (e.key === "Escape" && !panel.hidden) {
+			closePanel(true);
+			e.preventDefault();
+		}
+	});
+	chimeLink.subscribe((st) => render(st));
+	render();
+	return {
+		open: openPanel,
+		close: closePanel,
+		render: () => render(),
+		isOpen: () => !panel.hidden
+	};
+}
 // src/core/presets.ts
 /**
 * Curated analytical & LFO modulation patch presets (D54).
@@ -9406,6 +10047,7 @@ function laneDoc(spec) {
 }
 var tentExpr = (ref) => `((${ref} & ((~0 / 15) * 7)) << 1) ^ (((${ref} & ((~0 / 15) * 8)) >> 3) * 15)`;
 var splitMixExpr = (ref) => `((${ref} ^ (${ref} >> 30)) * 0xBF58476D1CE4E5B9) ^ (((${ref} ^ (${ref} >> 30)) * 0xBF58476D1CE4E5B9) >> 27)`;
+var bitReverseExpr = (ref) => `conj(((${ref} & 0x1111111111111111) << 3) | ((${ref} & 0x2222222222222222) << 1) | ((${ref} & 0x4444444444444444) >> 1) | ((${ref} & 0x8888888888888888) >> 3))`;
 /** All built-in analytical and LFO modulation presets, in menu display order. */
 var PATCH_PRESETS = [
 	{
@@ -9920,6 +10562,606 @@ var PATCH_PRESETS = [
 				parked: {}
 			};
 		}
+	},
+	{
+		id: "bit-reversal-prism",
+		name: "Bit-Reversal Prism",
+		summary: "64b · 3D split · FFT bit-order mirror",
+		description: "Reverses the full 64-bit index (bit order inside each nibble, then conj's nibble-order mirror) — the FFT's decimation-in-time permutation. Z1 = P ⊕ rev(P) is the mirror difference and Z2 = conj(P) exposes the nibble-order cousin while the carrier rotates.",
+		amount: 4,
+		record: false,
+		autoLfo: true,
+		build: () => {
+			const N = 64;
+			return {
+				schema: 5,
+				app: PROJECT_APP,
+				savedAt: PRESET_SAVED_AT,
+				N,
+				view: {
+					lane: "1",
+					view3d: true,
+					split3d: true,
+					splitPair: ["1", "2"],
+					activePane: 0,
+					lfoMode: "rotcw",
+					lfoRate: 4
+				},
+				lanes: {
+					"1": laneDoc({
+						a: tableHex("sine", N),
+						b: zeroHex(N),
+						binop: "xor",
+						edit: "a",
+						focus: "z",
+						expressions: { b: bitReverseExpr("A") }
+					}),
+					"2": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "xor",
+						focus: "z",
+						expressions: { b: "conj(A)" }
+					})
+				},
+				routes: [],
+				parked: {}
+			};
+		}
+	},
+	{
+		id: "chime-twins",
+		name: "Chime Twins · P / Q / P̄ / −P",
+		summary: "64b · 3D split · cyclic endomorphism",
+		description: "Derives all four Ramanujan Chime symmetries from F1 (auto RX target): 90° quadrature F2 = ror(F1, N/4), conjugate mirror F3 = conj(F1), antipodal null F4 = anti(F1), plus Syzygy (P ⊕ −P) and Even Trace (P + P̄).",
+		amount: 4,
+		record: false,
+		autoLfo: true,
+		build: () => {
+			const N = 64;
+			const seed = tableHex("sine", N);
+			return {
+				schema: 5,
+				app: PROJECT_APP,
+				savedAt: PRESET_SAVED_AT,
+				N,
+				view: {
+					lane: "1",
+					view3d: true,
+					split3d: true,
+					splitPair: ["1", "2"],
+					activePane: 0,
+					lfoMode: "rotcw",
+					lfoRate: 4
+				},
+				lanes: {
+					"1": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "xor",
+						focus: "z"
+					}),
+					"2": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "add",
+						focus: "z"
+					})
+				},
+				frames: {
+					"1": {
+						hex: seed,
+						label: "chime",
+						sourceNote: "P · seed carrier (auto Chime RX)"
+					},
+					"2": {
+						hex: zeroHex(N),
+						expression: "ror(F1, N / 4)",
+						label: "Q · 90°",
+						sourceNote: "quadrature (Front XY ↔ Top XZ)"
+					},
+					"3": {
+						hex: zeroHex(N),
+						expression: "conj(F1)",
+						label: "P̄ · conj",
+						sourceNote: "nibble palindrome mirror"
+					},
+					"4": {
+						hex: zeroHex(N),
+						expression: "anti(F1)",
+						label: "−P · anti",
+						sourceNote: "bipolar 0x8 antipodal null"
+					}
+				},
+				routes: [
+					{
+						from: "F1",
+						to: "1.a",
+						mix: "set"
+					},
+					{
+						from: "F4",
+						to: "1.b",
+						mix: "set"
+					},
+					{
+						from: "F1",
+						to: "2.a",
+						mix: "set"
+					},
+					{
+						from: "F3",
+						to: "2.b",
+						mix: "set"
+					}
+				],
+				parked: {
+					"1.a": zeroHex(N),
+					"1.b": zeroHex(N),
+					"2.a": zeroHex(N),
+					"2.b": zeroHex(N)
+				}
+			};
+		}
+	},
+	{
+		id: "cyclic-collapse-lfo",
+		name: "Register-as-LFO Collapse & Attract",
+		summary: "64b · 2D overlay · F2 drives λ & κ",
+		description: "Uses BitWave's own hand-draggable Free Frame F2 as a wavetable LFO in clock mode: F3 = collapse(F1, tap(F2, t)) breathes into 0x8888… while F4 attracts onto 90° quadrature at +¼ phase.",
+		amount: 4,
+		record: false,
+		autoLfo: true,
+		build: () => {
+			const N = 64;
+			const seed = tableHex("sine", N);
+			return {
+				schema: 5,
+				app: PROJECT_APP,
+				savedAt: PRESET_SAVED_AT,
+				N,
+				view: {
+					lane: "1",
+					activeFree: "3",
+					view3d: false,
+					split3d: false,
+					splitPair: ["1", "1"],
+					activePane: 0,
+					lfoMode: "clock",
+					lfoRate: 4
+				},
+				lanes: { "1": laneDoc({
+					a: zeroHex(N),
+					b: zeroHex(N),
+					binop: "xor",
+					focus: "z"
+				}) },
+				frames: {
+					"1": {
+						hex: seed,
+						label: "chime",
+						sourceNote: "P · carrier (auto Chime RX)"
+					},
+					"2": {
+						hex: seed,
+						label: "mod · drag",
+						sourceNote: "wavetable LFO — drag nibbles live"
+					},
+					"3": {
+						hex: zeroHex(N),
+						expression: "collapse(F1, tap(F2, t))",
+						label: "λ collapse",
+						sourceNote: "Harmor Void Collapse via tap(F2, t)"
+					},
+					"4": {
+						hex: zeroHex(N),
+						expression: "attract(F3, ror(F1, N / 4), tap(F2, t + N / 16))",
+						label: "κ attract",
+						sourceNote: "90° quadrature resonant attraction"
+					}
+				},
+				routes: [{
+					from: "F1",
+					to: "1.a",
+					mix: "set"
+				}, {
+					from: "F4",
+					to: "1.b",
+					mix: "set"
+				}],
+				parked: {
+					"1.a": zeroHex(N),
+					"1.b": zeroHex(N)
+				}
+			};
+		}
+	},
+	{
+		id: "hollow-cavity-gate",
+		name: "Hollow Vessel Cavity Gate",
+		summary: "64b · 3D · |n−8|/8 ≤ η shell flip",
+		description: "Sweeps cavity threshold η linearly (0→F) via Free Frame F2 in clock mode: nibbles inside the cavity keep P, shell nibbles flip to ~P, and Z1 = F1 ⊕ F3 isolates the flipped shell.",
+		amount: 4,
+		record: false,
+		autoLfo: true,
+		build: () => {
+			const N = 64;
+			return {
+				schema: 5,
+				app: PROJECT_APP,
+				savedAt: PRESET_SAVED_AT,
+				N,
+				view: {
+					lane: "1",
+					view3d: true,
+					split3d: false,
+					splitPair: ["1", "1"],
+					activePane: 0,
+					lfoMode: "clock",
+					lfoRate: 4
+				},
+				lanes: { "1": laneDoc({
+					a: zeroHex(N),
+					b: zeroHex(N),
+					binop: "xor",
+					focus: "z"
+				}) },
+				frames: {
+					"1": {
+						hex: tableHex("sine", N),
+						label: "chime",
+						sourceNote: "P · carrier (auto Chime RX)"
+					},
+					"2": {
+						hex: tableHex("sawUp", N),
+						label: "η radius",
+						sourceNote: "linear 0→F cavity threshold sweep"
+					},
+					"3": {
+						hex: zeroHex(N),
+						expression: "cavity(F1, tap(F2, t))",
+						label: "cavity gate",
+						sourceNote: "|n−8|/8 ≤ η keeps P, shell flips ~P"
+					}
+				},
+				routes: [{
+					from: "F1",
+					to: "1.a",
+					mix: "set"
+				}, {
+					from: "F3",
+					to: "1.b",
+					mix: "set"
+				}],
+				parked: {
+					"1.a": zeroHex(N),
+					"1.b": zeroHex(N)
+				}
+			};
+		}
+	},
+	{
+		id: "vector-wavetable-orbit",
+		name: "Vector Wavetable Orbit",
+		summary: "64b · 3D split · 4-corner morph orbit",
+		description: "Bilinear morph across the sine, square, triangle and saw corners, driven by two quadrature tapb pointers from F5: F6 is the moving vector, F7 its 90° rotation. Z1/Z2 show the orbit and its ring-mod shadow; drag F5 to steer the path.",
+		amount: 4,
+		record: false,
+		autoLfo: true,
+		build: () => {
+			const N = 64;
+			const u = "(tapb(F5, t) + 1) / 2";
+			return {
+				schema: 5,
+				app: PROJECT_APP,
+				savedAt: PRESET_SAVED_AT,
+				N,
+				view: {
+					lane: "1",
+					view3d: true,
+					split3d: true,
+					splitPair: ["1", "2"],
+					activePane: 0,
+					lfoMode: "clock",
+					lfoRate: 4
+				},
+				lanes: {
+					"1": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "xor",
+						focus: "z"
+					}),
+					"2": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "xor",
+						focus: "z"
+					})
+				},
+				frames: {
+					"1": {
+						hex: tableHex("sine", N),
+						label: "sine",
+						sourceNote: "corner 00"
+					},
+					"2": {
+						hex: tableHex("square", N),
+						label: "square",
+						sourceNote: "corner 10"
+					},
+					"3": {
+						hex: tableHex("triangle", N),
+						label: "tri",
+						sourceNote: "corner 01"
+					},
+					"4": {
+						hex: tableHex("sawUp", N),
+						label: "saw",
+						sourceNote: "corner 11"
+					},
+					"5": {
+						hex: tableHex("sine", N),
+						label: "orbit pointer",
+						sourceNote: "quadrature u/v scanner (tapb)"
+					},
+					"6": {
+						hex: zeroHex(N),
+						expression: `lerp(lerp(F1, F2, ${u}), lerp(F3, F4, ${u}), (tapb(F5, t + N / 16) + 1) / 2)`,
+						label: "vector morph",
+						sourceNote: "bilinear corner orbit"
+					},
+					"7": {
+						hex: zeroHex(N),
+						expression: "rol(F6, N / 4)",
+						label: "quadrature",
+						sourceNote: "90° rotated morph"
+					}
+				},
+				routes: [
+					{
+						from: "F6",
+						to: "1.a",
+						mix: "set"
+					},
+					{
+						from: "F7",
+						to: "1.b",
+						mix: "set"
+					},
+					{
+						from: "F1",
+						to: "2.a",
+						mix: "set"
+					},
+					{
+						from: "F6",
+						to: "2.b",
+						mix: "set"
+					}
+				],
+				parked: {
+					"1.a": zeroHex(N),
+					"1.b": zeroHex(N),
+					"2.a": zeroHex(N),
+					"2.b": zeroHex(N)
+				}
+			};
+		}
+	},
+	{
+		id: "seed-derivative-ladder",
+		name: "Seed Derivative Ladder",
+		summary: "64b · 3D split · Z₄ phase ladder + Δx Gray",
+		description: "Derives the 4-rung cyclic phase ladder (F1 +sin, F2 +cos, F3 −sin, F4 −cos) and discrete nibble edge detector (F5 = F1 ⊕ rol(F1, 4)) from the Sine/Chime seed: Z1 = 0FFFFFFF0FFFFFFF and Z2 = FFFF0FFFFFFF0FFF lock 90° apart.",
+		amount: 4,
+		record: false,
+		autoLfo: true,
+		build: () => {
+			const N = 64;
+			const seed = tableHex("sine", N);
+			return {
+				schema: 5,
+				app: PROJECT_APP,
+				savedAt: PRESET_SAVED_AT,
+				N,
+				view: {
+					lane: "1",
+					view3d: true,
+					split3d: true,
+					splitPair: ["1", "2"],
+					activePane: 0,
+					lfoMode: "rotcw",
+					lfoRate: 4
+				},
+				lanes: {
+					"1": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "xor",
+						focus: "z"
+					}),
+					"2": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "xor",
+						focus: "z"
+					}),
+					"3": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "xor",
+						focus: "z"
+					})
+				},
+				frames: {
+					"1": {
+						hex: seed,
+						label: "chime",
+						sourceNote: "R^(0) · +sin θ seed (auto Chime RX)"
+					},
+					"2": {
+						hex: zeroHex(N),
+						expression: "rol(F1, N / 4)",
+						label: "R' · +cos",
+						sourceNote: "1st phase derivative (+90° quadrature)"
+					},
+					"3": {
+						hex: zeroHex(N),
+						expression: "rol(F1, N / 2)",
+						label: "R'' · −sin",
+						sourceNote: "2nd phase derivative (180° inverse)"
+					},
+					"4": {
+						hex: zeroHex(N),
+						expression: "ror(F1, N / 4)",
+						label: "R''' · −cos",
+						sourceNote: "3rd phase derivative (−90° anti-quad)"
+					},
+					"5": {
+						hex: zeroHex(N),
+						expression: "F1 ^ rol(F1, 4)",
+						label: "Δx · Gray",
+						sourceNote: "discrete nibble derivative (∞ cliff spike)"
+					}
+				},
+				routes: [
+					{
+						from: "F1",
+						to: "1.a",
+						mix: "set"
+					},
+					{
+						from: "F3",
+						to: "1.b",
+						mix: "set"
+					},
+					{
+						from: "F2",
+						to: "2.a",
+						mix: "set"
+					},
+					{
+						from: "F4",
+						to: "2.b",
+						mix: "set"
+					},
+					{
+						from: "F1",
+						to: "3.a",
+						mix: "set"
+					},
+					{
+						from: "F2",
+						to: "3.b",
+						mix: "set"
+					}
+				],
+				parked: {
+					"1.a": zeroHex(N),
+					"1.b": zeroHex(N),
+					"2.a": zeroHex(N),
+					"2.b": zeroHex(N),
+					"3.a": zeroHex(N),
+					"3.b": zeroHex(N)
+				}
+			};
+		}
+	},
+	{
+		id: "just-seed-multitudes",
+		name: "Just Seed Multitudes",
+		summary: "64b · 3D split · (t+1)·R vs. seed(2) & JI 3:2",
+		description: "Contrasts whole-word modular seed multitudes F2 = (t+1) * seed(1) (carry-coupled wavefold interference in Z1) against clean 2nd-harmonic wavelength resampling F3 = seed(2) and exact Just Intonation Perfect-Fifth nibble scaling F4 = just(F1, 3, 2) in Z2.",
+		amount: 4,
+		record: false,
+		autoLfo: true,
+		build: () => {
+			const N = 64;
+			return {
+				schema: 5,
+				app: PROJECT_APP,
+				savedAt: PRESET_SAVED_AT,
+				N,
+				view: {
+					lane: "1",
+					view3d: true,
+					split3d: true,
+					splitPair: ["1", "2"],
+					activePane: 0,
+					lfoMode: "clock",
+					lfoRate: 2
+				},
+				lanes: {
+					"1": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "xor",
+						focus: "z"
+					}),
+					"2": laneDoc({
+						a: zeroHex(N),
+						b: zeroHex(N),
+						binop: "xor",
+						focus: "z"
+					})
+				},
+				frames: {
+					"1": {
+						hex: tableHex("sine", N),
+						expression: "seed(1)",
+						label: "1·R seed",
+						sourceNote: "width-adaptive R_sin(N) unit carrier"
+					},
+					"2": {
+						hex: zeroHex(N),
+						expression: "(t + 1) * F1",
+						label: "(t+1)·R",
+						sourceNote: "modular multitude cascade (carry wavefold)"
+					},
+					"3": {
+						hex: zeroHex(N),
+						expression: "seed(2)",
+						label: "harm 2×",
+						sourceNote: "2nd harmonic sin(2θ) (zero bit-bleed)"
+					},
+					"4": {
+						hex: zeroHex(N),
+						expression: "just(F1, 3, 2)",
+						label: "JI 3:2",
+						sourceNote: "Just Perfect Fifth Y-axis scaling"
+					}
+				},
+				routes: [
+					{
+						from: "F1",
+						to: "1.a",
+						mix: "set"
+					},
+					{
+						from: "F2",
+						to: "1.b",
+						mix: "set"
+					},
+					{
+						from: "F3",
+						to: "2.a",
+						mix: "set"
+					},
+					{
+						from: "F4",
+						to: "2.b",
+						mix: "set"
+					}
+				],
+				parked: {
+					"1.a": zeroHex(N),
+					"1.b": zeroHex(N),
+					"2.a": zeroHex(N),
+					"2.b": zeroHex(N)
+				}
+			};
+		}
 	}
 ];
 // src/io/autosave.js
@@ -10066,6 +11308,669 @@ function createShareUrl({ allow = true } = {}) {
 		start,
 		clear,
 		update
+	};
+}
+// src/core/chime-protocol.ts
+/**
+* Pure, DOM-free wire protocol between BitWave and The Ramanujan Chime over
+* `BroadcastChannel('bitwave-feed')`.
+*
+* Matches the bidirectional contract in `Ramanujan Sphere/js/bitwave-feed.js`:
+*   - Inbound (Chime -> BitWave): `{ type: "bitwave-chime-out", source, hex, width, meta }`
+*   - Outbound (BitWave -> Chime): `{ type: "bitwave-feed", source: "bitwave", name, payload }`
+*
+* All parsing, normalization, width validation, provenance formatting and
+* outbound message construction live here so browser I/O, the agent bridge and
+* Node unit tests share one deterministic implementation.
+*/
+var CHIME_CHANNEL = "bitwave-feed";
+var CHIME_IN_TYPE = "bitwave-chime-out";
+var CHIME_OUT_TYPE = "bitwave-feed";
+var CHIME_SOURCE = "ramanujan-chime";
+var BITWAVE_SOURCE = "bitwave";
+function clampUnit3(value) {
+	if (typeof value !== "number" || !Number.isFinite(value)) return null;
+	return Math.round(Math.max(0, Math.min(1, value)) * 1e3) / 1e3;
+}
+function clampSigma(value) {
+	if (typeof value !== "number" || !Number.isFinite(value)) return null;
+	return Math.max(-24, Math.min(64, Math.round(value)));
+}
+function clampXi3(value) {
+	if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
+	return Math.round(Math.max(.001, Math.min(1e6, value)) * 1e3) / 1e3;
+}
+function asSupportedWidth(width) {
+	return SIZES$1.includes(width) ? width : null;
+}
+/**
+* Parse and validate an inbound `bitwave-chime-out` message from The Ramanujan
+* Chime. Returns `null` for unrelated channel traffic or malformed payloads
+* (never throws).
+*/
+function parseChimeOutMessage(raw) {
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+	const obj = raw;
+	if (obj.type !== "bitwave-chime-out") return null;
+	if (typeof obj.hex !== "string") return null;
+	const cleanHex = obj.hex.trim().replace(/^0[xX]/, "").replace(/[\s_-]+/g, "").toUpperCase();
+	if (cleanHex.length === 0 || cleanHex.length > 1024 || !/^[0-9A-F]+$/.test(cleanHex)) return null;
+	const inferredWidth = cleanHex.length * 4;
+	const width = typeof obj.width === "number" && Number.isInteger(obj.width) && obj.width > 0 && obj.width % 4 === 0 ? obj.width : inferredWidth;
+	const supportedWidth = asSupportedWidth(width) ?? asSupportedWidth(inferredWidth);
+	const rawMeta = typeof obj.meta === "object" && obj.meta !== null && !Array.isArray(obj.meta) ? obj.meta : {};
+	const meta = {
+		preset: typeof rawMeta.preset === "number" && Number.isInteger(rawMeta.preset) ? rawMeta.preset : null,
+		lambda: clampUnit3(rawMeta.lambda),
+		kappa: clampUnit3(rawMeta.kappa),
+		sigma: clampSigma(rawMeta.sigma ?? rawMeta.sentinelOctave),
+		xi: clampXi3(rawMeta.xi),
+		contact: rawMeta.contact === true
+	};
+	return {
+		type: CHIME_IN_TYPE,
+		source: typeof obj.source === "string" && obj.source.trim() !== "" ? obj.source.trim() : CHIME_SOURCE,
+		hex: cleanHex,
+		width,
+		supportedWidth,
+		meta
+	};
+}
+/**
+* Compact, deterministic provenance note for a Free Frame receiving from Chime,
+* e.g. `chime · P12 · λ=0.50 κ=0.35 · bow`.
+*/
+function formatChimeSourceNote(msg) {
+	const parts = ["chime"];
+	if (msg.meta.preset !== null) parts.push(`P${msg.meta.preset}`);
+	const params = [];
+	if (msg.meta.lambda !== null) params.push(`\u03BB=${msg.meta.lambda.toFixed(2)}`);
+	if (msg.meta.kappa !== null) params.push(`\u03BA=${msg.meta.kappa.toFixed(2)}`);
+	if (msg.meta.sigma !== null && msg.meta.sigma !== 0) params.push(`\u03C3=${msg.meta.sigma > 0 ? "+" : ""}${msg.meta.sigma}`);
+	if (params.length > 0) parts.push(params.join(" "));
+	if (msg.meta.contact) parts.push("bow");
+	if (parts.length === 1) parts.push(`${msg.width}b`);
+	return sanitizeFreeFrameText(parts.join(" · "), 160);
+}
+/**
+* Construct an outbound `bitwave-feed` message compatible with Chime's
+* `Harmony.BitWaveFeed.parseInput` (supports full multi-lane ProjectDocs,
+* single registers / Free Frames, and explicit A/B/op/Z lane bundles).
+*/
+function buildChimeFeedMessage(input) {
+	if (input.kind === "project") return {
+		type: CHIME_OUT_TYPE,
+		source: BITWAVE_SOURCE,
+		name: input.name,
+		payload: {
+			name: input.name,
+			doc: input.doc
+		}
+	};
+	if (input.kind === "lane") {
+		const aBits = fromHex(input.hexA, input.width);
+		const bBits = fromHex(input.hexB, input.width);
+		const payload = {
+			hexA: toHex(aBits, input.width),
+			hexB: toHex(bBits, input.width),
+			op: input.op,
+			width: input.width,
+			label: input.label
+		};
+		if (input.nibblesZ && input.nibblesZ.length === input.width >> 2) payload.nibblesZ = input.nibblesZ.slice();
+		return {
+			type: CHIME_OUT_TYPE,
+			source: BITWAVE_SOURCE,
+			name: input.name,
+			payload
+		};
+	}
+	const bits = fromHex(input.hex, input.width);
+	const canonical = toHex(bits, input.width);
+	return {
+		type: CHIME_OUT_TYPE,
+		source: BITWAVE_SOURCE,
+		name: input.name,
+		payload: {
+			hex: canonical,
+			nibbles: bitsToNibbles(bits, input.width),
+			width: input.width,
+			label: input.label
+		}
+	};
+}
+// src/io/chime-link.js
+/**
+* Live bidirectional bridge over `BroadcastChannel('bitwave-feed')` (and
+* optional `window.postMessage`) between BitWave and The Ramanujan Chime.
+*
+* Dormant on boot (`rx: false`, `tx: false`) so default state, `?fresh`
+* sessions, `.bitwave` files and rendered pixels remain 100% untouched.
+*
+* Safety invariants:
+*   - Inbound `bitwave-chime-out` messages auto-target a dedicated Free Frame
+*     (`F1`, auto-created if absent and undriven) so focused user registers are
+*     never clobbered by accident.
+*   - Echo-loop guard suppresses auto-TX when the outbound frame matches the
+*     inbound RX target during an inbound transaction and deduplicates repeats.
+*   - Graceful degradation under `file://` opaque origins where browsers
+*     isolate BroadcastChannel across tabs.
+*/
+var AUTO_TX_DEBOUNCE_MS = 90;
+function createChimeLink(deps) {
+	const { store, resizeRegister, setSize, lfoStop, syncEditUi, syncViewUi, renderStrip, updateReadouts, renderSources, setStatus, announce } = deps;
+	const listeners = /* @__PURE__ */ new Set();
+	const isFileOrigin = typeof location !== "undefined" && location.protocol === "file:";
+	let channel = null;
+	let supported = false;
+	let inRxTransaction = false;
+	let lastRxFrame = null;
+	let lastTxSignature = "";
+	let txTimer = 0;
+	if (typeof BroadcastChannel === "function") try {
+		channel = new BroadcastChannel(CHIME_CHANNEL);
+		supported = true;
+		channel.onmessage = (event) => {
+			handleWireMessage(event && event.data, "broadcast");
+		};
+	} catch (_) {
+		channel = null;
+		supported = false;
+	}
+	if (typeof window !== "undefined") window.addEventListener("message", (event) => {
+		handleWireMessage(event && event.data, "postMessage");
+	});
+	function snapshot() {
+		return {
+			channel: CHIME_CHANNEL,
+			supported,
+			isFileOrigin,
+			rx: S.chime.rx,
+			tx: S.chime.tx,
+			target: S.chime.target,
+			txSource: S.chime.txSource,
+			autoWidth: S.chime.autoWidth,
+			rxCount: S.chime.rxCount,
+			txCount: S.chime.txCount,
+			lastHex: S.chime.lastHex,
+			lastWidth: S.chime.lastWidth,
+			preset: S.chime.preset,
+			lambda: S.chime.lambda,
+			kappa: S.chime.kappa,
+			sigma: S.chime.sigma,
+			xi: S.chime.xi,
+			contact: S.chime.contact
+		};
+	}
+	function notify() {
+		const snap = snapshot();
+		for (const fn of [...listeners]) try {
+			fn(snap);
+		} catch (_) {}
+	}
+	function handleWireMessage(data, transport) {
+		if (!S.chime.rx) return;
+		const parsed = parseChimeOutMessage(data);
+		if (!parsed) return;
+		applyInbound(parsed, transport);
+	}
+	/**
+	* Resolve (or safely create) the destination register for an inbound Chime
+	* message. `"auto"` picks an undriven `F1` (or existing `"chime"` free frame,
+	* or creates the next free frame) so focused user work is never overwritten.
+	*/
+	function resolveRxDestination(targetSpec, sourceNote) {
+		if (targetSpec === "auto") {
+			for (const fk of liveFreeFrameKeys()) {
+				const ff = S.freeFrames[fk];
+				if (ff && ff.label.toLowerCase() === "chime" && !isFreeInputDriven(ff)) return {
+					kind: "free",
+					key: fk,
+					name: freeFrameName(fk),
+					ff,
+					created: false
+				};
+			}
+			if (S.freeFrames["1"] && !isFreeInputDriven(S.freeFrames["1"])) return {
+				kind: "free",
+				key: "1",
+				name: "F1",
+				ff: S.freeFrames["1"],
+				created: false
+			};
+			const createdKey = addFreeFrame({
+				label: "chime",
+				sourceNote
+			});
+			if (!createdKey) return { error: {
+				code: "E_OUT_OF_RANGE",
+				message: `all 16 free frames are occupied; choose an explicit RX target`
+			} };
+			return {
+				kind: "free",
+				key: createdKey,
+				name: freeFrameName(createdKey),
+				ff: S.freeFrames[createdKey],
+				created: true
+			};
+		}
+		if (targetSpec === "focus") {
+			const ff = curFreeFrame();
+			if (ff) {
+				if (isFreeInputDriven(ff)) return { error: {
+					code: "E_DRIVEN_INPUT",
+					message: `${freeFrameName(ff.key)} is driven; unplug it or choose another RX target`
+				} };
+				return {
+					kind: "free",
+					key: ff.key,
+					name: freeFrameName(ff.key),
+					ff,
+					created: false
+				};
+			}
+			if (!activeEditable() || isFocusDriven()) return { error: {
+				code: "E_DRIVEN_INPUT",
+				message: `${activeFrameLabel()} is read-only or driven; choose an editable RX target`
+			} };
+			const sl = curLane();
+			const fk = focusKey(sl);
+			return {
+				kind: "lane",
+				lane: sl,
+				operand: fk,
+				name: frameName$1(sl.key, fk),
+				created: false
+			};
+		}
+		const freeKey = freeFrameKeyFromName(targetSpec);
+		if (freeKey !== null) {
+			const ff = S.freeFrames[freeKey];
+			if (!ff) return { error: {
+				code: "E_OUT_OF_RANGE",
+				message: `free frame ${freeFrameName(freeKey)} is not live`
+			} };
+			if (isFreeInputDriven(ff)) return { error: {
+				code: "E_DRIVEN_INPUT",
+				message: `${freeFrameName(freeKey)} is driven; unplug it first`
+			} };
+			return {
+				kind: "free",
+				key: freeKey,
+				name: freeFrameName(freeKey),
+				ff,
+				created: false
+			};
+		}
+		const ref = frameRefFromName(targetSpec);
+		if (!ref || ref.frame === "z") return { error: {
+			code: "E_BAD_ENUM",
+			message: `invalid RX target: ${String(targetSpec)}`
+		} };
+		const sl = S.lanes[ref.lane];
+		if (!sl) return { error: {
+			code: "E_OUT_OF_RANGE",
+			message: `lane ${ref.lane} is not live`
+		} };
+		if (isInputDriven(sl, ref.frame)) return { error: {
+			code: "E_DRIVEN_INPUT",
+			message: `${ref.name} is driven; unplug it first`
+		} };
+		return {
+			kind: "lane",
+			lane: sl,
+			operand: ref.frame,
+			name: ref.name,
+			created: false
+		};
+	}
+	function applyInbound(parsed, transport = "broadcast") {
+		const sourceNote = formatChimeSourceNote(parsed);
+		let outcome = null;
+		inRxTransaction = true;
+		try {
+			store.patch(() => {
+				if (S.chime.autoWidth && parsed.supportedWidth !== null && parsed.supportedWidth !== S.N) {
+					resizeRegister(parsed.supportedWidth);
+					if (setSize) setSize(SIZES$1.indexOf(parsed.supportedWidth));
+				}
+				const dest = resolveRxDestination(S.chime.target, sourceNote);
+				if (dest.error) {
+					outcome = {
+						ok: false,
+						error: dest.error
+					};
+					return;
+				}
+				if (lfoStop && S.lfo.on && S.lfo.mode !== "clock") lfoStop();
+				const reg = dest.kind === "free" ? dest.ff.reg : regOf(dest.operand, dest.lane);
+				setHexWord(reg, parsed.hex);
+				syncTarget(reg, true);
+				if (dest.kind === "free") {
+					const nextLabel = dest.ff.label || "chime";
+					setFreeFrameMeta(dest.ff, {
+						label: nextLabel,
+						sourceNote
+					});
+				}
+				S.chime.rxCount += 1;
+				S.chime.lastHex = toHex(reg.bits, S.N);
+				S.chime.lastWidth = S.N;
+				S.chime.preset = parsed.meta.preset;
+				if (parsed.meta.lambda !== null) S.chime.lambda = parsed.meta.lambda;
+				if (parsed.meta.kappa !== null) S.chime.kappa = parsed.meta.kappa;
+				if (parsed.meta.sigma !== null) S.chime.sigma = parsed.meta.sigma;
+				if (parsed.meta.xi !== null) S.chime.xi = parsed.meta.xi;
+				S.chime.contact = parsed.meta.contact;
+				lastRxFrame = dest.name;
+				evaluate(true);
+				renderStrip();
+				updateReadouts();
+				if (syncEditUi) syncEditUi();
+				if (syncViewUi) syncViewUi();
+				outcome = {
+					ok: true,
+					frame: dest.name,
+					width: S.N,
+					hex: S.chime.lastHex,
+					created: dest.created,
+					transport
+				};
+			});
+		} finally {
+			inRxTransaction = false;
+		}
+		if (outcome && outcome.ok) {
+			if (renderSources) renderSources();
+			if (setStatus) setStatus(`chime rx → ${outcome.frame} (${outcome.width}b · ${outcome.hex.slice(0, 16)}${outcome.hex.length > 16 ? "…" : ""})`);
+			if (announce) announce(`received Chime register into ${outcome.frame}`);
+			notify();
+			if (S.chime.tx) {
+				const txFrame = currentTxFrameName();
+				if (txFrame && txFrame !== lastRxFrame) scheduleAutoTx();
+			}
+		} else if (outcome && outcome.error && setStatus) {
+			setStatus(`chime rx refused: ${outcome.error.message}`, true);
+			notify();
+		}
+		return outcome || {
+			ok: false,
+			error: {
+				code: "E_INTERNAL",
+				message: "failed to apply Chime message"
+			}
+		};
+	}
+	function currentTxFrameName() {
+		const spec = S.chime.txSource;
+		if (spec === "focus") return activeFrameLabel();
+		return spec;
+	}
+	function buildOutboundPayload() {
+		const spec = S.chime.txSource;
+		if (spec === "focus") {
+			const ff = curFreeFrame();
+			if (ff) {
+				const name = freeFrameName(ff.key);
+				const hex = toHex(ff.reg.bits, S.N);
+				return {
+					frame: name,
+					message: buildChimeFeedMessage({
+						kind: "register",
+						name: ff.label ? `BitWave · ${name} (${ff.label})` : `BitWave · ${name}`,
+						label: ff.label ? `${name} · ${ff.label}` : name,
+						hex,
+						width: S.N
+					})
+				};
+			}
+			const sl = curLane();
+			const fk = focusKey(sl);
+			const name = frameName$1(sl.key, fk);
+			return {
+				frame: name,
+				message: buildChimeFeedMessage({
+					kind: "project",
+					name: `BitWave · Lane ${sl.key} (${name})`,
+					doc: captureProject("1970-01-01T00:00:00.000Z")
+				})
+			};
+		}
+		const freeKey = freeFrameKeyFromName(spec);
+		if (freeKey !== null) {
+			const ff = S.freeFrames[freeKey];
+			if (!ff) return null;
+			const name = freeFrameName(freeKey);
+			return {
+				frame: name,
+				message: buildChimeFeedMessage({
+					kind: "register",
+					name: ff.label ? `BitWave · ${name} (${ff.label})` : `BitWave · ${name}`,
+					label: ff.label ? `${name} · ${ff.label}` : name,
+					hex: toHex(ff.reg.bits, S.N),
+					width: S.N
+				})
+			};
+		}
+		const ref = frameRefFromName(spec);
+		if (!ref || !S.lanes[ref.lane]) return null;
+		const sl = S.lanes[ref.lane];
+		if (ref.frame === "z") return {
+			frame: ref.name,
+			message: buildChimeFeedMessage({
+				kind: "lane",
+				name: `BitWave · Lane ${sl.key} (${ref.name})`,
+				label: ref.name,
+				hexA: toHex(sl.A.bits, S.N),
+				hexB: toHex(sl.B.bits, S.N),
+				op: sl.binop,
+				width: S.N,
+				nibblesZ: bitsToNibbles(sl.Z.bits, S.N)
+			})
+		};
+		const reg = regOf(ref.frame, sl);
+		return {
+			frame: ref.name,
+			message: buildChimeFeedMessage({
+				kind: "register",
+				name: `BitWave · ${ref.name}`,
+				label: ref.name,
+				hex: toHex(reg.bits, S.N),
+				width: S.N
+			})
+		};
+	}
+	function sendNow({ silent = false, dedupe = false } = {}) {
+		const built = buildOutboundPayload();
+		if (!built) return {
+			ok: false,
+			error: {
+				code: "E_OUT_OF_RANGE",
+				message: `TX source ${S.chime.txSource} is not live`
+			},
+			link: snapshot()
+		};
+		const sig = JSON.stringify(built.message);
+		if (dedupe && sig === lastTxSignature) return {
+			ok: true,
+			skipped: true,
+			posted: false,
+			frame: built.frame,
+			message: built.message,
+			link: snapshot()
+		};
+		let posted = false;
+		if (channel) try {
+			channel.postMessage(built.message);
+			posted = true;
+		} catch (_) {
+			posted = false;
+		}
+		lastTxSignature = sig;
+		S.chime.txCount += 1;
+		if (!silent && setStatus) setStatus(`chime tx → ${built.frame} (${S.N}b)`);
+		notify();
+		return {
+			ok: true,
+			skipped: false,
+			posted,
+			frame: built.frame,
+			message: built.message,
+			link: snapshot()
+		};
+	}
+	function scheduleAutoTx() {
+		clearTimeout(txTimer);
+		txTimer = setTimeout(() => {
+			if (!S.chime.tx || S.drag >= 0) return;
+			sendNow({
+				silent: true,
+				dedupe: true
+			});
+		}, AUTO_TX_DEBOUNCE_MS);
+	}
+	store.subscribe(() => {
+		if (!S.chime.tx || S.drag >= 0) return;
+		if (inRxTransaction) return;
+		scheduleAutoTx();
+	});
+	function validateTargetSpec(value, allowZ) {
+		if (typeof value !== "string") return null;
+		const trimmed = value.trim();
+		if (trimmed === "focus") return "focus";
+		if (!allowZ && trimmed === "auto") return "auto";
+		const fk = freeFrameKeyFromName(trimmed);
+		if (fk !== null) return freeFrameName(fk);
+		const ref = frameRefFromName(trimmed);
+		if (ref && (allowZ || ref.frame !== "z")) return ref.name;
+		return null;
+	}
+	function configure(patch) {
+		if (!patch || typeof patch !== "object" || Array.isArray(patch)) return {
+			ok: false,
+			error: {
+				code: "E_BAD_ARGS",
+				message: "setChimeLink expects an object"
+			},
+			link: snapshot()
+		};
+		const allowed = [
+			"rx",
+			"tx",
+			"target",
+			"txSource",
+			"autoWidth"
+		];
+		for (const key of Object.keys(patch)) if (!allowed.includes(key)) return {
+			ok: false,
+			error: {
+				code: "E_BAD_ARGS",
+				message: `unknown chimeLink option: ${key}`
+			},
+			link: snapshot()
+		};
+		if (patch.rx !== void 0 && typeof patch.rx !== "boolean") return {
+			ok: false,
+			error: {
+				code: "E_BAD_ARGS",
+				message: "rx must be a boolean"
+			},
+			link: snapshot()
+		};
+		if (patch.tx !== void 0 && typeof patch.tx !== "boolean") return {
+			ok: false,
+			error: {
+				code: "E_BAD_ARGS",
+				message: "tx must be a boolean"
+			},
+			link: snapshot()
+		};
+		if (patch.autoWidth !== void 0 && typeof patch.autoWidth !== "boolean") return {
+			ok: false,
+			error: {
+				code: "E_BAD_ARGS",
+				message: "autoWidth must be a boolean"
+			},
+			link: snapshot()
+		};
+		let nextTarget;
+		if (patch.target !== void 0) {
+			nextTarget = validateTargetSpec(patch.target, false);
+			if (!nextTarget) return {
+				ok: false,
+				error: {
+					code: "E_BAD_ENUM",
+					message: "target must be auto, focus, F1–F16 or an operand frame (A–P)"
+				},
+				link: snapshot()
+			};
+		}
+		let nextTxSource;
+		if (patch.txSource !== void 0) {
+			nextTxSource = validateTargetSpec(patch.txSource, true);
+			if (!nextTxSource) return {
+				ok: false,
+				error: {
+					code: "E_BAD_ENUM",
+					message: "txSource must be focus, F1–F16 or a lane frame (A–P, Z1–Z8)"
+				},
+				link: snapshot()
+			};
+		}
+		if (patch.rx !== void 0) S.chime.rx = patch.rx;
+		if (patch.tx !== void 0) {
+			S.chime.tx = patch.tx;
+			if (!patch.tx) clearTimeout(txTimer);
+			else lastTxSignature = "";
+		}
+		if (nextTarget !== void 0) S.chime.target = nextTarget;
+		if (nextTxSource !== void 0) {
+			S.chime.txSource = nextTxSource;
+			lastTxSignature = "";
+		}
+		if (patch.autoWidth !== void 0) S.chime.autoWidth = patch.autoWidth;
+		notify();
+		return {
+			ok: true,
+			link: snapshot()
+		};
+	}
+	/** Direct deterministic injection path (bridge `receiveChime` + tests). */
+	function receive(raw) {
+		const parsed = parseChimeOutMessage(raw);
+		if (!parsed) return {
+			ok: false,
+			error: {
+				code: "E_BAD_ARGS",
+				message: "expected a valid bitwave-chime-out message with hexadecimal `hex`"
+			},
+			link: snapshot()
+		};
+		const res = applyInbound(parsed, "api");
+		return res.ok ? {
+			ok: true,
+			frame: res.frame,
+			width: res.width,
+			hex: res.hex,
+			created: res.created,
+			link: snapshot()
+		} : {
+			ok: false,
+			error: res.error,
+			link: snapshot()
+		};
+	}
+	function subscribe(fn) {
+		if (typeof fn !== "function") return () => {};
+		listeners.add(fn);
+		return () => listeners.delete(fn);
+	}
+	return {
+		getState: snapshot,
+		configure,
+		sendNow,
+		receive,
+		subscribe
 	};
 }
 // src/io/project-file.js
@@ -10815,7 +12720,7 @@ var getPad = () => PAD;
 		store.patch(() => {
 			const ff = curFreeFrame();
 			if (S.drag < 0) {
-				controls.lfoStop();
+				if (S.lfo.mode !== "clock") controls.lfoStop();
 				const j = nearestNibble(px);
 				if (j < 0) return;
 				S.drag = j;
@@ -10913,7 +12818,7 @@ var getPad = () => PAD;
 		}
 		if (!activeEditable()) return;
 		if (isFocusDriven()) return;
-		controls.lfoStop();
+		if (S.lfo.mode !== "clock") controls.lfoStop();
 		store.patch(() => {
 			const j = toggleBit(activeReg(), Number(bit.dataset.b));
 			evaluate();
@@ -10951,7 +12856,7 @@ var getPad = () => PAD;
 		e.stopPropagation();
 		if (next < 0 || next > 15) return;
 		if (nibValue(reg, j) === next) return;
-		controls.lfoStop();
+		if (S.lfo.mode !== "clock") controls.lfoStop();
 		store.patch(() => {
 			setNibble(reg, j, next);
 			evaluate();
@@ -10971,7 +12876,7 @@ var getPad = () => PAD;
 		const j = Number(nib.dataset.j);
 		if (!Number.isInteger(j)) return;
 		e.preventDefault();
-		controls.lfoStop();
+		if (S.lfo.mode !== "clock") controls.lfoStop();
 		store.patch(() => {
 			const reg = activeReg();
 			const current = nibValue(reg, j);
@@ -11462,7 +13367,29 @@ var getPad = () => PAD;
 		renderStrip,
 		updateReadouts
 	});
-	document.getElementById("framesBtn").addEventListener("click", () => sources.close(false));
+	const chimeLink = createChimeLink({
+		store,
+		resizeRegister,
+		setSize: (index) => controls.setSize(index),
+		lfoStop: (...args) => controls.lfoStop(...args),
+		syncEditUi: (...args) => controls.syncEditUi(...args),
+		syncViewUi,
+		renderStrip,
+		updateReadouts,
+		renderSources: () => {
+			if (sources.isOpen()) sources.render();
+		},
+		setStatus: (text, isError) => setSourceStatus(text, isError),
+		announce: (text) => liveStatus.say(text)
+	});
+	const chimePanel = createChimePanel({ chimeLink });
+	store.subscribe(() => {
+		if (chimePanel.isOpen()) chimePanel.render();
+	});
+	document.getElementById("framesBtn").addEventListener("click", () => {
+		sources.close(false);
+		chimePanel.close(false);
+	});
 	const recordUi = createRecordUI({ store });
 	/** Source write through the instrument's own commands (bridge setSource/setRoute). */
 	function applySourceSource(frame, source) {
@@ -11762,7 +13689,8 @@ var getPad = () => PAD;
 			startRecording: () => recordUi.start(),
 			stopRecording: () => recordUi.stop(),
 			skipRecordSnapshot: () => recordUi.skipNextSnapshot(),
-			readLog
+			readLog,
+			chimeLink
 		}).install();
 		agentPanel = createAgentPanel({ root: document.querySelector("[data-agent-panel=\"agent\"]") });
 		agentPanel.refresh();
@@ -12087,6 +14015,104 @@ var getPad = () => PAD;
     letter-spacing: 0.1em;
     text-transform: uppercase;
     color: var(--dim);
+  }
+
+  /* D56: the presets opener is a header-level picker; it travels with the width
+     control so it reads as "between the tagline and width", not as a floating
+     button in the free space. */
+  .header-mid {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+
+  .header-mid .op {
+    flex: 0 0 auto;
+    min-height: 26px;
+    padding: 3px 9px;
+    font-size: 11px;
+  }
+
+  /* D57 — the presets opener reads as a demo/entry point rather than another
+     utility button: an accent play chip (loads and animates the patch) plus a
+     quiet uppercase word and a disclosure caret. Same palette, no new hues. */
+  button.op.presets-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding: 3px 8px 3px 4px;
+    color: var(--accent-hi);
+    background: linear-gradient(180deg, rgba(52, 211, 153, 0.16), rgba(52, 211, 153, 0.04));
+    border: 1px solid var(--accent-border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  button.op.presets-cta:hover {
+    border-color: var(--accent);
+    background: linear-gradient(180deg, rgba(52, 211, 153, 0.24), rgba(52, 211, 153, 0.07));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.09),
+      0 0 14px rgba(52, 211, 153, 0.14);
+  }
+
+  button.op.presets-cta[aria-expanded="true"] {
+    color: var(--text);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.16);
+  }
+
+  button.op.presets-cta:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 2px rgba(52, 211, 153, 0.38),
+      inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+
+  .presets-play {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 19px;
+    height: 19px;
+    flex: 0 0 auto;
+    border-radius: 5px;
+    color: #04120c;
+    background: var(--accent);
+    box-shadow: 0 0 10px rgba(52, 211, 153, 0.32);
+  }
+
+  .presets-play svg {
+    display: block;
+    width: 9px;
+    height: 9px;
+    margin-left: 1px;
+    fill: currentColor;
+  }
+
+  .presets-word {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .presets-caret {
+    font-size: 8px;
+    line-height: 1;
+    color: var(--accent);
+    opacity: 0.72;
+    transition: transform 110ms linear;
+  }
+
+  button.op.presets-cta[aria-expanded="true"] .presets-caret {
+    transform: rotate(180deg);
+    opacity: 1;
   }
 
   .header-actions {
@@ -13268,6 +15294,110 @@ var getPad = () => PAD;
 
   .sources-panel .fp-foot { font-size: 9.5px; }
 
+  /* ── Ramanujan Chime live link popover (D55) ───────────── */
+  .chime-panel {
+    position: absolute;
+    z-index: 4;
+    top: 10px;
+    right: var(--pad);
+    width: min(356px, calc(100% - 2 * var(--pad)));
+    max-height: calc(100% - 20px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: rgba(13, 16, 21, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--line-hi);
+    border-radius: 8px;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  }
+
+  .chime-body {
+    overflow: auto;
+    padding: 8px 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .chime-origin {
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: 5px;
+    border: 1px solid rgba(245, 181, 68, 0.35);
+    background: rgba(245, 181, 68, 0.06);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    line-height: 1.4;
+    color: var(--inf);
+  }
+
+  .chime-section {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 9px;
+    background: var(--surface);
+    border: 1px solid var(--line-soft);
+    border-radius: 6px;
+  }
+
+  .chime-sec-head {
+    font-family: var(--mono);
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+
+  .chime-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+
+  .chime-row select {
+    flex: 1 1 130px;
+    min-width: 0;
+    font-size: 10.5px;
+  }
+
+  .chime-inline {
+    font-family: var(--mono);
+    font-size: 9.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--dim);
+  }
+
+  .chime-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--dim);
+    cursor: pointer;
+    min-height: 24px;
+  }
+
+  .chime-meta {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--dim);
+    padding: 4px 6px;
+    border-radius: 4px;
+    background: var(--bg);
+    border: 1px solid var(--line-soft);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .chime-panel .fp-foot { font-size: 9.5px; }
+
   /* ── bit strip ─────────────────────────────────────────── */
   .strip {
     position: relative;
@@ -14053,7 +16183,10 @@ var getPad = () => PAD;
     :root { --pad: 16px; }
     header { flex-wrap: wrap; gap: 10px; padding-top: 10px; padding-bottom: 10px; }
     .title p { display: none; }
-    .sizer { width: 100%; order: 2; gap: 8px; padding: 3px 10px; }
+    /* D56: row 1 keeps the brand and the VIEW/`?` pair; row 2 carries the
+       presets opener beside the width slider. */
+    .header-mid { order: 2; width: 100%; gap: 8px; flex-wrap: wrap; }
+    .sizer { width: auto; flex: 1 1 auto; order: 0; gap: 8px; padding: 3px 10px; }
     /* D47: the VIEW control stays beside `?` on the first header row. */
     .header-actions { order: 1; }
     .sizer input[type="range"] { flex: 1 1 auto; width: auto; min-width: 72px; }
@@ -14064,6 +16197,17 @@ var getPad = () => PAD;
     .strip::before { top: 8px; }
     .stage-expr { display: none; }
     .pane-head { gap: 5px; padding: 3px 6px; }
+  }
+
+  @media (max-width: 480px) {
+    /* D56: at the narrowest widths the picker joins the brand row and the
+       width slider keeps the full-width row it had before. */
+    .header-mid { display: contents; }
+    #presetsBtn { order: 1; }
+    .sizer { order: 2; width: 100%; flex: 0 1 auto; }
+    /* D57: the caret is the least important cue; dropping it keeps the CTA
+       inside the 360 px brand row. */
+    .presets-caret { display: none; }
   }
 
   /* ── accessibility floor ─────────────────────────────────── */
@@ -14107,6 +16251,7 @@ var getPad = () => PAD;
     .frames-arrow,
     .lens-btn,
     .truth-toggle,
+    .presets-caret,
     .nib {
       transition: none;
     }
@@ -14125,10 +16270,24 @@ var getPad = () => PAD;
     </div>
     <p>registers as waveforms — every nibble is a sample</p>
   </div>
-  <div class="sizer">
-    <label for="size">width</label>
-    <input id="size" type="range" min="0" max="5" step="1" value="3" aria-label="Register width in bits" />
-    <output id="sizeOut" for="size">64 bits · 16 nibbles</output>
+  <!-- D56/D57: the curated presets menu is a global instrument control. It sits
+       in the top bar between the brand/tagline and the width slider and is
+       styled as a demo CTA (play chip + accent pill): choosing a preset loads a
+       pre-programmed LFO / expression patch and drives the controls below. -->
+  <div class="header-mid">
+    <button class="op presets-cta" id="presetsBtn" type="button" aria-haspopup="menu" aria-expanded="false"
+            title="Preset demos — load a pre-programmed LFO / expression modulation patch and drive the controls below">
+      <span class="presets-play" aria-hidden="true">
+        <svg viewBox="0 0 10 10" focusable="false"><path d="M3 2.1 8.2 5 3 7.9Z" /></svg>
+      </span>
+      <span class="presets-word">presets</span>
+      <span class="presets-caret" aria-hidden="true">▾</span>
+    </button>
+    <div class="sizer">
+      <label for="size">width</label>
+      <input id="size" type="range" min="0" max="5" step="1" value="3" aria-label="Register width in bits" />
+      <output id="sizeOut" for="size">64 bits · 16 nibbles</output>
+    </div>
   </div>
   <!-- D47: the wave-view control lives in the top bar (VIEW + 3D), immediately
        left of the help `?`; the bottom VIEW row is gone. Same id, pressed state,
@@ -14165,6 +16324,42 @@ var getPad = () => PAD;
     </div>
     <div class="fp-foot">
       <span id="sourcesStatus" role="status" aria-live="polite">one source per input</span>
+    </div>
+  </aside>
+
+  <aside class="chime-panel" id="chimePanel" hidden aria-label="Ramanujan Chime live link">
+    <div class="fp-head">
+      <h2 class="fp-title">chime link · bitwave-feed</h2>
+      <button class="op" id="chimeClose" type="button" aria-label="× close chime link" title="Close (Esc)">×</button>
+    </div>
+    <div class="chime-body">
+      <p class="chime-origin" id="chimeOrigin" hidden></p>
+      <div class="chime-section">
+        <div class="chime-sec-head">receive · chime → bitwave</div>
+        <div class="chime-row">
+          <button class="op" id="chimeRxBtn" type="button" aria-pressed="false">RX off</button>
+          <label class="chime-inline" for="chimeTargetSel">target</label>
+          <select id="chimeTargetSel" aria-label="Chime receive target frame"></select>
+        </div>
+        <div class="chime-row">
+          <label class="chime-check"><input type="checkbox" id="chimeAutoWidth" checked /> follow width (×2b)</label>
+        </div>
+        <div class="chime-meta" id="chimeTelemetry">waiting for bitwave-chime-out · λ=0.00 κ=0.00</div>
+      </div>
+      <div class="chime-section">
+        <div class="chime-sec-head">transmit · bitwave → chime</div>
+        <div class="chime-row">
+          <button class="op accent" id="chimeSendBtn" type="button">send now</button>
+          <button class="op" id="chimeTxBtn" type="button" aria-pressed="false">auto TX off</button>
+        </div>
+        <div class="chime-row">
+          <label class="chime-inline" for="chimeTxSourceSel">source</label>
+          <select id="chimeTxSourceSel" aria-label="Chime transmit source frame"></select>
+        </div>
+      </div>
+    </div>
+    <div class="fp-foot">
+      <span id="chimeStatus" role="status" aria-live="polite">dormant · 0 rx · 0 tx</span>
     </div>
   </aside>
 
@@ -14257,7 +16452,6 @@ var getPad = () => PAD;
     <button class="op" id="csvBtn" title="Import a CSV or TSV of examples">import csv</button>
     <input type="file" id="csvFile" accept=".csv,.tsv,text/csv,text/plain" hidden />
     <button class="op" id="demoBtn" title="Load the embedded 8-row demo dataset">demo</button>
-    <button class="op" id="presetsBtn" type="button" aria-haspopup="menu" aria-expanded="false" title="Load a curated analytical / LFO modulation preset patch">presets…</button>
     <button class="op" id="projectBtn" aria-haspopup="menu" aria-expanded="false" title="Save, open or reset the project document">project…</button>
     <input type="file" id="projectFile" accept=".bitwave,.json,application/json" hidden />
     <div class="seg" id="stepSeg" role="group" aria-label="example stepper">
@@ -14275,6 +16469,8 @@ var getPad = () => PAD;
             title="Record every settled update into an in-memory log (not saved in the project)">record</button>
     <span class="excount" id="recordCount" aria-live="polite">0 rows</span>
     <button class="op" id="exportLogBtn" type="button" title="Download the recorded log as CSV" disabled>export log</button>
+    <button class="op" id="chimeBtn" type="button" aria-expanded="false" aria-controls="chimePanel"
+            title="Live bidirectional link with The Ramanujan Chime (BroadcastChannel)">chime</button>
     <span id="csvStatus" class="src-status" role="status" aria-live="polite" aria-atomic="true">no dataset loaded</span>
   </div>
 
@@ -14332,6 +16528,7 @@ var getPad = () => PAD;
       <option value="rotccw">rot ↺</option>
       <option value="slide">slide ⇄</option>
       <option value="csvStep">step ⏭</option>
+      <option value="clock">clock ⏱</option>
     </select>
     <select id="lfoRate" aria-label="LFO rate">
       <option value="1">1/s</option>

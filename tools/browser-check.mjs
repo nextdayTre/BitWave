@@ -1822,6 +1822,7 @@ try {
           pageOverflow: document.body.scrollWidth - document.body.clientWidth,
           headerOverflow: h.scrollWidth - h.clientWidth,
           viewVisible: view.offsetParent !== null,
+          presetsVisible: document.getElementById('presetsBtn').offsetParent !== null,
           depthLeft: document.getElementById('depthBtn').getBoundingClientRect().left,
           helpLeft: document.getElementById('helpBtn').getBoundingClientRect().left
         };
@@ -1829,6 +1830,7 @@ try {
       assert(fit.pageOverflow === 0, `header caused horizontal overflow at ${width}: ${fit.pageOverflow}`);
       assert(fit.headerOverflow <= 0, `header content overflows at ${width}: ${fit.headerOverflow}`);
       assert(fit.viewVisible, `the VIEW control is not laid out at ${width}`);
+      assert(fit.presetsVisible, `the presets opener is not laid out at ${width}`);
       assert(fit.helpLeft > fit.depthLeft, `VIEW is not left of ? at ${width}`);
     }
     return 'VIEW + 3D in the header left of ? · click and Enter toggle · no overflow at 360/720/1440';
@@ -2327,6 +2329,30 @@ try {
 
   await runCheck('d54 · presets menu: focus-in, Esc, loads analytical/LFO & Record patches cleanly', async () => {
     await loadApp();
+    /* D56: the opener is a header control, between the brand/tagline and width. */
+    const placement = JSON.parse(await evaluate(`JSON.stringify((() => {
+      const btn = document.getElementById('presetsBtn');
+      const b = btn.getBoundingClientRect();
+      const t = document.querySelector('.title').getBoundingClientRect();
+      const s = document.querySelector('.sizer').getBoundingClientRect();
+      return {
+        inHeader: !!btn.closest('header'),
+        visible: btn.offsetParent !== null,
+        rightOfTitle: b.left >= t.right,
+        leftOfWidth: b.right <= s.left,
+        menuHostedWithOpener: document.querySelector('.presets-menu').closest('header') === btn.closest('header'),
+        ctaPlay: !!btn.querySelector('.presets-play svg'),
+        ctaWord: (btn.querySelector('.presets-word') || {}).textContent?.trim()
+      };
+    })())`));
+    assert(
+      placement.inHeader && placement.visible && placement.rightOfTitle && placement.leftOfWidth && placement.menuHostedWithOpener,
+      `presets opener is not in its D56 header slot: ${JSON.stringify(placement)}`
+    );
+    assert(
+      placement.ctaPlay && placement.ctaWord === 'presets',
+      `presets opener lost its D57 demo CTA markup: ${JSON.stringify(placement)}`
+    );
     await click('#presetsBtn');
     let menu = JSON.parse(await evaluate(`JSON.stringify({
       open: !document.querySelector('.presets-menu').hidden,
@@ -2335,7 +2361,7 @@ try {
       focused: document.activeElement.getAttribute('role')
     })`));
     assert(menu.open && menu.expanded === 'true', 'presets menu did not open');
-    assert(menu.count === 10, `expected 10 presets, found ${menu.count}`);
+    assert(menu.count === 17, `expected 17 presets, found ${menu.count}`);
     assert(menu.focused === 'menuitem', `focus not in presets menu: ${menu.focused}`);
 
     await keydown('Escape');
@@ -2384,7 +2410,37 @@ try {
       `rule-90 expr errors: ${JSON.stringify(ca.lanes['1'].expressionErrors)}`
     );
 
-    return '10 presets · focus-in/Esc · Carry Chain / Takagi F4 / Rule 90 Record+LFO verified';
+    /* Load Chime Twins (D55): 64-bit 3D split, F1..F4 cyclic endomorphism, zero expr errors. */
+    await click('#presetsBtn');
+    await click('.presets-menu [data-patch-preset="chime-twins"]');
+    await sleep(300);
+    const twins = JSON.parse(await evaluate(`JSON.stringify(window.bitwave.getState())`));
+    assert(twins.width === 64 && twins.freeFrames.F1 && twins.freeFrames.F4, `chime-twins frames missing`);
+    assert(twins.freeFrames.F2.expressionError === null && twins.freeFrames.F3.expressionError === null, `chime-twins expr error`);
+
+    /* Load Seed Derivative Ladder: 64-bit 3D split, F1..F5 Z4 ladder + Gray d_x, zero expr errors. */
+    await click('#presetsBtn');
+    await click('.presets-menu [data-patch-preset="seed-derivative-ladder"]');
+    await sleep(300);
+    const ladder = JSON.parse(await evaluate(`JSON.stringify(window.bitwave.getState())`));
+    assert(ladder.width === 64 && ladder.freeFrames.F1 && ladder.freeFrames.F5, `seed-derivative-ladder frames missing`);
+    assert(
+      ['F2', 'F3', 'F4', 'F5'].every((k) => ladder.freeFrames[k].expressionError === null),
+      `seed-derivative-ladder expr error`,
+    );
+
+    /* Load Just Seed Multitudes: 64-bit 3D split, seed(1)/(t+1)*F1/seed(2)/just(F1,3,2), zero expr errors. */
+    await click('#presetsBtn');
+    await click('.presets-menu [data-patch-preset="just-seed-multitudes"]');
+    await sleep(300);
+    const mult = JSON.parse(await evaluate(`JSON.stringify(window.bitwave.getState())`));
+    assert(mult.width === 64 && mult.freeFrames.F1 && mult.freeFrames.F4, `just-seed-multitudes frames missing`);
+    assert(
+      ['F1', 'F2', 'F3', 'F4'].every((k) => mult.freeFrames[k].expressionError === null),
+      `just-seed-multitudes expr error`,
+    );
+
+    return '17 presets · focus-in/Esc · Carry Chain / Takagi F4 / Rule 90 / Chime Twins / Seed Ladder / Just Multitudes verified';
   });
 
   await runCheck('f5 · demo dataset loads eight rows and binds the board', async () => {
@@ -2540,6 +2596,14 @@ try {
           await loadApp();
           await click('#presetsBtn');
           await waitFor(`!document.querySelector('.presets-menu').hidden`, 'presets menu');
+        },
+      },
+      {
+        name: 'chime link',
+        prepare: async () => {
+          await loadApp();
+          await click('#chimeBtn');
+          await waitFor(`!document.getElementById('chimePanel').hidden`, 'chime panel');
         },
       },
       {

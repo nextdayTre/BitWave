@@ -19,3 +19,5 @@ export * from "./share.ts";
 export * from "./expression.ts";
 export * from "./external-routing.ts";
 export * from "./presets.ts";
+export * from "./chime-protocol.ts";
+export * from "./seed-scale.ts";

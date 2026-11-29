@@ -316,15 +316,43 @@ export function markDelays(
   for (const id of nodes) if (color.get(id) === 0) visit(id);
 }
 
+export interface NodeDependency {
+  from: GraphNode;
+  to: GraphNode;
+}
+
+function nodeIdOf(node: GraphNode): NodeId {
+  return node.kind === "free" ? freeNodeId(node.key) : laneNodeId(node.key);
+}
+
+function canReach(edges: Map<NodeId, NodeId[]>, start: NodeId, goal: NodeId): boolean {
+  const seen = new Set<NodeId>([start]);
+  const stack: NodeId[] = [start];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    for (const next of edges.get(cur) ?? []) {
+      if (next === goal) return true;
+      if (!seen.has(next)) {
+        seen.add(next);
+        stack.push(next);
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Dependency order over the unified graph (lanes ∪ free frames) for acyclic
  * (non-delayed) edges: a route X -> Y is applied after X has settled, so chains
  * resolve in one pass. `markDelays()` must run first (evaluateAll does).
+ * Optional `extraDeps` (e.g. expression-referenced frames) are added whenever
+ * acyclic so cross-frame expression pipelines also settle in one tick.
  */
 export function topoOrderNodes(
   routing: RoutingState,
   laneKeys: readonly LaneKey[] = LANE_KEYS,
   freeKeys: readonly FreeFrameKey[] = [],
+  extraDeps?: readonly NodeDependency[],
 ): GraphNode[] {
   const nodes = allNodeIds(laneKeys, freeKeys);
   const color = new Map<NodeId, 0 | 1 | 2>();
@@ -336,6 +364,17 @@ export function topoOrderNodes(
   for (const route of routing.routes) {
     if (!route.delay) {
       edges.get(portNodeId(route.from))?.push(portNodeId(route.to));
+    }
+  }
+  if (extraDeps) {
+    for (const dep of extraDeps) {
+      const src = nodeIdOf(dep.from);
+      const dst = nodeIdOf(dep.to);
+      if (src === dst || !edges.has(src) || !edges.has(dst)) continue;
+      const list = edges.get(src)!;
+      if (list.includes(dst)) continue;
+      if (canReach(edges, dst, src)) continue; // cycle-closing expression dep: stay acyclic
+      list.push(dst);
     }
   }
 
@@ -407,6 +446,8 @@ export interface EvaluateHooks {
     freeFrames: FreeFrameMap,
     N: number,
   ) => void;
+  /** Optional AST-extracted expression dependencies so cross-frame expr chains settle in 1 pass. */
+  extraDeps?: readonly NodeDependency[];
 }
 
 /**
@@ -424,7 +465,7 @@ export function evaluateAll(
   const laneKeys = laneKeysOf(lanes);
   const freeKeys = freeFrameKeysOf(freeFrames);
   markDelays(routing, laneKeys, freeKeys);
-  const order = topoOrderNodes(routing, laneKeys, freeKeys);
+  const order = topoOrderNodes(routing, laneKeys, freeKeys, hooks?.extraDeps);
 
   // Sample every delayed source before any write: that snapshot is exactly one
   // evaluation old, and needs no stored state to survive resize or unroute.

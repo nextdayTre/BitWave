@@ -188,7 +188,7 @@ const DEFAULT_FOCUS: FrameKey = "a";
 const LFO_DEFAULT_MODE = "rotcw";
 const LFO_DEFAULT_RATE = 4;
 /** The modes the instrument's motion control offers; anything else is ignored. */
-const LFO_MODES: readonly string[] = ["rotcw", "rotccw", "slide", "csvStep"];
+const LFO_MODES: readonly string[] = ["rotcw", "rotccw", "slide", "csvStep", "clock"];
 
 function lenientFocus(value: unknown): FrameKey {
   return value === "a" || value === "b" || value === "z" ? value : DEFAULT_FOCUS;

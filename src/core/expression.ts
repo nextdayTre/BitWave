@@ -49,6 +49,8 @@ export const EXPRESSION_LIMITS = {
   width: 4096,
 } as const;
 
+import { seedCarrierWord } from "./seed-scale.ts";
+
 export type ExpressionErrorCode =
   | "E_EXPR_SYNTAX"
   | "E_EXPR_UNKNOWN_NAME"
@@ -72,6 +74,17 @@ export class ExpressionError extends Error {
   }
 }
 
+export interface ChimeExpressionTelemetry {
+  /** Harmor Void Collapse λ in [0, 1] (default 0). */
+  lambda?: number;
+  /** Resonant Attraction κ in [0, 1] (default 0). */
+  kappa?: number;
+  /** Sentinel radius octave σ in [-24, 64] (default 0). */
+  sigma?: number;
+  /** State-space clock ratio Ξ = 2^σ · T (default 1). */
+  xi?: number;
+}
+
 export interface ExpressionEnv {
   /** Register width in bits; operands and the result live in [0, 2^width). */
   width: number;
@@ -79,6 +92,10 @@ export interface ExpressionEnv {
   frames: Readonly<Record<string, bigint>>;
   /** Previous recorded snapshot, if any. Access as `log.<frame>`. */
   log?: Readonly<Record<string, bigint>>;
+  /** Stepped LFO clock tick (0 when stopped). Access as `t`. */
+  tick?: number;
+  /** Optional live Chime telemetry (`chime.lambda`, `chime.kappa`). */
+  chime?: ChimeExpressionTelemetry;
 }
 
 export interface CompiledExpression {
@@ -462,7 +479,49 @@ class Parser {
 // Evaluation
 // ---------------------------------------------------------------------------
 
-const FUNCTIONS = new Set(["floor", "ceil", "round", "abs", "min", "max"]);
+export const EXPRESSION_FUNCTIONS = [
+  "floor",
+  "ceil",
+  "round",
+  "abs",
+  "min",
+  "max",
+  "rol",
+  "ror",
+  "conj",
+  "anti",
+  "lerp",
+  "collapse",
+  "attract",
+  "cavity",
+  "tent",
+  "fold",
+  "nib",
+  "tap",
+  "tapb",
+  "seed",
+  "just",
+] as const;
+
+const FUNCTIONS: ReadonlySet<string> = new Set(EXPRESSION_FUNCTIONS);
+
+function unitFloatToRational(value: number | undefined): Rational {
+  if (typeof value !== "number" || !Number.isFinite(value)) return ZERO;
+  const clamped = Math.max(0, Math.min(1, value));
+  return rational(BigInt(Math.round(clamped * 1000)), 1000n);
+}
+
+function sigmaToRational(value: number | undefined): Rational {
+  if (typeof value !== "number" || !Number.isFinite(value)) return ZERO;
+  const clamped = Math.max(-24, Math.min(64, Math.round(value)));
+  return rational(BigInt(clamped), 1n);
+}
+
+function xiToRational(value: number | undefined): Rational {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return ONE;
+  const clamped = Math.max(0.001, Math.min(1_000_000, value));
+  return rational(BigInt(Math.round(clamped * 1000)), 1000n);
+}
 
 /**
  * Deterministic hint for an unknown name: list the frame names the environment
@@ -473,11 +532,19 @@ function frameNameHint(env: ExpressionEnv): string {
   const names = Object.keys(env.frames).sort();
   const framePart =
     names.length === 0 ? "this environment has no frame names" : `frame names are ${names.join(", ")}`;
-  return `${framePart}; the width is N; log frames are log.<name>`;
+  return `${framePart}; width is N; clock tick is t; chime.lambda/kappa/sigma/xi; log.<name>`;
 }
 
 function lookupName(name: string, env: ExpressionEnv): Rational {
   if (name === "N") return rational(BigInt(env.width), 1n);
+  if (name === "t") {
+    const tick = typeof env.tick === "number" && Number.isInteger(env.tick) && env.tick >= 0 ? env.tick : 0;
+    return rational(BigInt(tick), 1n);
+  }
+  if (name === "chime.lambda") return unitFloatToRational(env.chime?.lambda);
+  if (name === "chime.kappa") return unitFloatToRational(env.chime?.kappa);
+  if (name === "chime.sigma") return sigmaToRational(env.chime?.sigma);
+  if (name === "chime.xi") return xiToRational(env.chime?.xi);
   if (name.startsWith("log.")) {
     const frame = name.slice(4);
     if (!env.log || !Object.hasOwn(env.log, frame)) {
@@ -508,9 +575,82 @@ function shiftCount(value: Rational): bigint {
   return count;
 }
 
+function clampUnitRational(value: Rational): Rational {
+  if (value.n <= 0n) return ZERO;
+  if (value.n >= value.d) return ONE;
+  return value;
+}
+
+function rotateWordLeft(word: bigint, shift: bigint, width: number): bigint {
+  const W = BigInt(width);
+  const k = ((shift % W) + W) % W;
+  if (k === 0n) return word;
+  const mask = (1n << W) - 1n;
+  return ((word << k) | (word >> (W - k))) & mask;
+}
+
+function nibbleCountOf(env: ExpressionEnv, what: string): number {
+  if (env.width < 4 || env.width % 4 !== 0) {
+    fail("E_EXPR_DOMAIN", `${what}() requires width to be a positive multiple of 4 bits`);
+  }
+  return env.width >> 2;
+}
+
+/** Extract MSB-first nibble array [0..15] from an unsigned N-bit word. */
+function wordToNibbles(word: bigint, count: number): number[] {
+  const out = new Array<number>(count);
+  let cur = word;
+  for (let j = count - 1; j >= 0; j -= 1) {
+    out[j] = Number(cur & 0xfn);
+    cur >>= 4n;
+  }
+  return out;
+}
+
+/** Pack MSB-first nibble array [0..15] into an unsigned N-bit word. */
+function nibblesToWord(nibbles: readonly number[]): bigint {
+  let out = 0n;
+  for (let j = 0; j < nibbles.length; j += 1) {
+    out = (out << 4n) | BigInt(nibbles[j] & 0xf);
+  }
+  return out;
+}
+
+function clampNibbleBig(v: bigint): number {
+  if (v <= 0n) return 0;
+  if (v >= 15n) return 15;
+  return Number(v);
+}
+
+/** Per-nibble exact-rational linear homotopy clamped to [0, 15]. */
+function lerpWords(aWord: bigint, bWord: bigint, u: Rational, count: number): bigint {
+  const clamped = clampUnitRational(u);
+  if (clamped.n === 0n) return aWord;
+  if (clamped.n === clamped.d) return bWord;
+  const aNibs = wordToNibbles(aWord, count);
+  const bNibs = wordToNibbles(bWord, count);
+  const d = clamped.d;
+  const un = clamped.n;
+  const oneMinus = d - un;
+  const out = new Array<number>(count);
+  for (let j = 0; j < count; j += 1) {
+    const num = BigInt(aNibs[j]) * oneMinus + BigInt(bNibs[j]) * un;
+    out[j] = clampNibbleBig(roundOf({ n: num, d }));
+  }
+  return nibblesToWord(out);
+}
+
+/** Cyclic nibble index readout (0 = MSB, wraps modulo M = width/4). */
+function cyclicNibble(word: bigint, index: bigint, count: number): number {
+  const m = BigInt(count);
+  const j = Number(((index % m) + m) % m);
+  const shift = BigInt((count - 1 - j) * 4);
+  return Number((word >> shift) & 0xfn);
+}
+
 function callFunction(name: string, args: Rational[], env: ExpressionEnv): Rational {
   if (!FUNCTIONS.has(name)) {
-    fail("E_EXPR_UNKNOWN_NAME", `unknown function: ${name}`, "supported: floor, ceil, round, abs, min, max");
+    fail("E_EXPR_UNKNOWN_NAME", `unknown function: ${name}`, `supported: ${EXPRESSION_FUNCTIONS.join(", ")}`);
   }
   if (name === "floor" || name === "ceil" || name === "round" || name === "abs") {
     if (args.length !== 1) fail("E_EXPR_SYNTAX", `${name}() takes exactly one argument`);
@@ -519,13 +659,113 @@ function callFunction(name: string, args: Rational[], env: ExpressionEnv): Ratio
     if (name === "round") return rational(roundOf(args[0]), 1n);
     return args[0].n < 0n ? ratNeg(args[0]) : args[0];
   }
-  if (args.length < 1) fail("E_EXPR_SYNTAX", `${name}() takes at least one argument`);
-  let best = args[0];
-  for (const arg of args.slice(1)) {
-    const cmp = ratCmp(arg, best);
-    if (name === "min" ? cmp < 0 : cmp > 0) best = arg;
+  if (name === "min" || name === "max") {
+    if (args.length < 1) fail("E_EXPR_SYNTAX", `${name}() takes at least one argument`);
+    let best = args[0];
+    for (const arg of args.slice(1)) {
+      const cmp = ratCmp(arg, best);
+      if (name === "min" ? cmp < 0 : cmp > 0) best = arg;
+    }
+    return best;
   }
-  return best;
+  if (name === "rol" || name === "ror") {
+    if (args.length !== 2) fail("E_EXPR_SYNTAX", `${name}() takes exactly two arguments: ${name}(word, bits)`);
+    const word = wordOf(args[0], env, name);
+    const k = intOf(args[1], `${name} shift`);
+    return rational(rotateWordLeft(word, name === "rol" ? k : -k, env.width), 1n);
+  }
+  if (name === "conj") {
+    if (args.length !== 1) fail("E_EXPR_SYNTAX", "conj() takes exactly one argument");
+    const count = nibbleCountOf(env, "conj");
+    const nibs = wordToNibbles(wordOf(args[0], env, "conj"), count);
+    nibs.reverse();
+    return rational(nibblesToWord(nibs), 1n);
+  }
+  if (name === "anti") {
+    if (args.length !== 1) fail("E_EXPR_SYNTAX", "anti() takes exactly one argument");
+    const count = nibbleCountOf(env, "anti");
+    const nibs = wordToNibbles(wordOf(args[0], env, "anti"), count);
+    for (let j = 0; j < count; j += 1) nibs[j] = (16 - nibs[j]) & 0xf;
+    return rational(nibblesToWord(nibs), 1n);
+  }
+  if (name === "tent") {
+    if (args.length !== 1) fail("E_EXPR_SYNTAX", "tent() takes exactly one argument");
+    const count = nibbleCountOf(env, "tent");
+    const nibs = wordToNibbles(wordOf(args[0], env, "tent"), count);
+    for (let j = 0; j < count; j += 1) {
+      const v = nibs[j];
+      nibs[j] = v < 8 ? (v << 1) : 31 - (v << 1);
+    }
+    return rational(nibblesToWord(nibs), 1n);
+  }
+  if (name === "fold") {
+    if (args.length !== 1) fail("E_EXPR_SYNTAX", "fold() takes exactly one argument");
+    const count = nibbleCountOf(env, "fold");
+    const nibs = wordToNibbles(wordOf(args[0], env, "fold"), count);
+    for (let j = 0; j < count; j += 1) nibs[j] = nibs[j] ^ (j & 15);
+    return rational(nibblesToWord(nibs), 1n);
+  }
+  if (name === "lerp" || name === "attract") {
+    if (args.length !== 3) fail("E_EXPR_SYNTAX", `${name}() takes three arguments: ${name}(a, b, u)`);
+    const count = nibbleCountOf(env, name);
+    const aWord = wordOf(args[0], env, name);
+    const bWord = wordOf(args[1], env, name);
+    return rational(lerpWords(aWord, bWord, args[2], count), 1n);
+  }
+  if (name === "collapse") {
+    if (args.length !== 2) fail("E_EXPR_SYNTAX", "collapse() takes two arguments: collapse(word, lambda)");
+    const count = nibbleCountOf(env, "collapse");
+    const word = wordOf(args[0], env, "collapse");
+    const voidWord = nibblesToWord(new Array<number>(count).fill(8));
+    return rational(lerpWords(word, voidWord, args[1], count), 1n);
+  }
+  if (name === "cavity") {
+    if (args.length !== 2) fail("E_EXPR_SYNTAX", "cavity() takes two arguments: cavity(word, eta)");
+    const count = nibbleCountOf(env, "cavity");
+    const nibs = wordToNibbles(wordOf(args[0], env, "cavity"), count);
+    const eta = clampUnitRational(args[1]);
+    const threshold = 8n * eta.n;
+    const denom = eta.d;
+    for (let j = 0; j < count; j += 1) {
+      const dist = BigInt(Math.abs(nibs[j] - 8)) * denom;
+      if (dist > threshold) nibs[j] = 15 - nibs[j];
+    }
+    return rational(nibblesToWord(nibs), 1n);
+  }
+  if (name === "nib" || name === "tap" || name === "tapb") {
+    if (args.length !== 2) fail("E_EXPR_SYNTAX", `${name}() takes two arguments: ${name}(word, index)`);
+    const count = nibbleCountOf(env, name);
+    const word = wordOf(args[0], env, name);
+    const idx = intOf(args[1], `${name} index`);
+    const v = cyclicNibble(word, idx, count);
+    if (name === "nib") return rational(BigInt(v), 1n);
+    if (name === "tap") return rational(BigInt(v), 15n);
+    return rational(BigInt(v - 8), 8n);
+  }
+  if (name === "seed") {
+    if (args.length > 1) fail("E_EXPR_SYNTAX", "seed() takes zero or one argument: seed() or seed(cycles)");
+    nibbleCountOf(env, "seed");
+    const cyclesBig = args.length === 1 ? intOf(args[0], "seed cycles") : 1n;
+    if (absBig(cyclesBig) > BigInt(EXPRESSION_LIMITS.shift)) {
+      fail("E_EXPR_TOO_LARGE", `seed cycles exceeds ${EXPRESSION_LIMITS.shift}`);
+    }
+    return rational(seedCarrierWord(env.width, Number(cyclesBig)), 1n);
+  }
+  if (name === "just") {
+    if (args.length !== 2 && args.length !== 3) {
+      fail("E_EXPR_SYNTAX", "just() takes two or three arguments: just(word, ratio) or just(word, num, den)");
+    }
+    const count = nibbleCountOf(env, "just");
+    const nibs = wordToNibbles(wordOf(args[0], env, "just"), count);
+    const ratio = args.length === 2 ? args[1] : ratDiv(args[1], args[2]);
+    if (ratio.n < 0n) fail("E_EXPR_DOMAIN", "just() ratio must be non-negative");
+    const out = new Array<number>(count);
+    for (let j = 0; j < count; j += 1) {
+      out[j] = clampNibbleBig(roundOf({ n: BigInt(nibs[j]) * ratio.n, d: ratio.d }));
+    }
+    return rational(nibblesToWord(out), 1n);
+  }
+  fail("E_EXPR_UNKNOWN_NAME", `unknown function: ${name}`);
 }
 
 function evalNode(node: ExprNode, env: ExpressionEnv): Rational {
@@ -617,4 +857,48 @@ export function evaluateCompiled(compiled: CompiledExpression, env: ExpressionEn
 /** Compile and evaluate in one call (the convenience path used by tests/tools). */
 export function evaluateExpression(source: string, env: ExpressionEnv): bigint {
   return evaluateCompiled(compileExpression(source), env);
+}
+
+function collectNodeNames(node: ExprNode, out: Set<string>): void {
+  switch (node.kind) {
+    case "number":
+      return;
+    case "name":
+      if (
+        node.name !== "N" &&
+        node.name !== "t" &&
+        !node.name.startsWith("log.") &&
+        !node.name.startsWith("chime.")
+      ) {
+        out.add(node.name);
+      }
+      return;
+    case "unary":
+      collectNodeNames(node.operand, out);
+      return;
+    case "binary":
+      collectNodeNames(node.left, out);
+      collectNodeNames(node.right, out);
+      return;
+    case "call":
+      for (const arg of node.args) collectNodeNames(arg, out);
+      return;
+  }
+}
+
+/**
+ * Extract sorted unique current-frame names referenced by an expression.
+ * Ignores `N`, `t`, `log.*`, and `chime.*`; returns `[]` for invalid syntax so
+ * callers (such as topological ordering) never throw.
+ */
+export function expressionDependencies(source: string): string[] {
+  if (typeof source !== "string" || source.trim() === "") return [];
+  try {
+    const compiled = compileExpression(source);
+    const names = new Set<string>();
+    collectNodeNames(compiled.ast, names);
+    return [...names].sort();
+  } catch {
+    return [];
+  }
 }

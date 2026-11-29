@@ -28,7 +28,7 @@ export { APP_FREE_FRAME_CAP, freeFrameKeyFromName, freeFrameName };
 
 export const TOOL_ID = "bitwave";
 export const TOOL_TITLE = "BitWave";
-export const TOOLSET_VERSION = "1.6.1";
+export const TOOLSET_VERSION = "1.7.0";
 export const SCHEMA_VERSION = 1;
 export const DEFAULT_WIDTH: RegisterSize = 64;
 
@@ -39,7 +39,7 @@ export const WIDTHS: readonly RegisterSize[] = SIZES;
 export const BINOPS: readonly BinOp[] = ["and", "or", "xor", "add", "sub"];
 export const VIEW_MODES = ["2d", "3d", "split"] as const;
 export type ViewMode = (typeof VIEW_MODES)[number];
-export const LFO_MODES = ["rotcw", "rotccw", "slide", "csvStep"] as const;
+export const LFO_MODES = ["rotcw", "rotccw", "slide", "csvStep", "clock"] as const;
 export const LFO_RATES = [1, 2, 4, 8] as const;
 
 /**

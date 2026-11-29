@@ -14,7 +14,7 @@ export function createPresetsMenu(deps) {
   menu.className = "presets-menu";
   menu.hidden = true;
   menu.setAttribute("role", "menu");
-  menu.setAttribute("aria-label", "analytical presets");
+  menu.setAttribute("aria-label", "preset demos — pre-programmed LFO and expression modulations");
 
   const buttons = presets.map((preset) => {
     const el = document.createElement("button");
@@ -41,7 +41,12 @@ export function createPresetsMenu(deps) {
     menu.appendChild(el);
     return el;
   });
-  (document.querySelector(".controls") || document.body).appendChild(menu);
+  /* The opener lives in the header (D56). Hosting the fixed-position overlay in
+     that same landmark keeps the open menu inside the page's banner region
+     (axe `region`), while `position: fixed` keeps it out of the header's flex
+     flow and anchored to the viewport. */
+  const host = button.closest("header") || document.body;
+  host.appendChild(menu);
 
   let open = false;
 

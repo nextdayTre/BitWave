@@ -1,7 +1,7 @@
 {
   "id": "bitwave",
   "title": "BitWave",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "schemaVersion": 1,
   "description": "BitWave renders a bit register as a wavetable: compute Z = A op B for any lane (the shipped range is 1–8; the default instrument boots with 3), compare operators, parse CSV/TSV datasets and build canonical #bw= deeplinks from one shared, deterministic core.",
   "urls": {
@@ -349,5 +349,13 @@
     "the URL is the UI state and reload reproduces the view",
     "default rendered instrument is unchanged by the agent layer"
   ],
-  "relatedTools": []
+  "relatedTools": [
+    {
+      "id": "ramanujan-chime",
+      "title": "The Ramanujan Chime",
+      "relation": "bidirectional register & collapse/attract telemetry loop",
+      "transport": "BroadcastChannel('bitwave-feed')",
+      "status": "live"
+    }
+  ]
 }
