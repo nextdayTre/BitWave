@@ -13,9 +13,12 @@ also contains the **Record** control and the source table can carry **`expr`** r
 the dynamic-lanes slice (toolset `1.4.0`, D43–D46) the stage bar's lane control is a native
 **lane dropdown** (`Lane 1`…`Lane 8`) and the frames view manages the live 1–8 lane set.
 Since the **GUI rearrangement** (D47) the top bar carries the **`VIEW` + 2D/3D toggle**
-immediately left of `?`, each pane head carries its own 3-D hinge (`A far`/`B far`) and
-`copy to…` menu, the bottom VIEW row is gone, and the readout row carries an
-**always-present, collapsible truth disclosure** (`A ⊕ B → Z1`, open by default). The
+immediately left of `?`; since the **workspace rail** (D59) the top bar also carries
+`routing` and the `VIEW` group's `frames`/`split` chips, while the stage bar keeps lane
+selection, the per-pane hinge and `copy to…`. Each pane head carries its own 3-D hinge
+(`A far`/`B far`) and `copy to…` menu, the bottom VIEW row is gone, and the readout row
+carries an **always-present, collapsible truth disclosure** (`A ⊕ B → Z1`, open by
+default). The
 disclosure is the **first readout after the badges**, so it sits in the same place in
 A-only and A·B views (the wide `dec` readout cannot push it aside). All images
 here were recaptured from the current artifact so they show those controls. The
@@ -102,16 +105,16 @@ Expected (`#bitwave-state`): `width: 64`, `lane: 1`, `view.mode: "2d"`,
 lane 1 `A = 8ADEFEDA85210125`, `B = FFFFFFFF00000000`, `Z1 = 7521012585210125`,
 `binop: "xor"`, `lfo.on: false`, `recording: { on: false, rows: 0 }`, and every
 `lanes[*].expressions` entry `null`. The header reads **64 bits · 16 nibbles**; the top bar
-shows the `VIEW` label + `3D` toggle (`#depthBtn`, `aria-pressed="false"`) immediately left
-of the `?` help button; the readout row's truth disclosure (`#truthBlock`) is the **first
-readout after the badges** and is present in A-only with its `A ⊕ B → Z1` header button
-(`aria-expanded="true"`) and the live counts `23 11 9 21` (the `hex`/`dec` readouts follow
-it, and A·B mode puts the `A`/`B`/`Z1` readouts in the same slot after it); the stage
-bar's lane dropdown reads **Lane 1** (valued `"1"`; the active select carries
-`[data-agent-lane="1"]`) and its pane head shows `frames`, a disabled `split` and the
-`copy to…` opener (the 3-D hinge is hidden in 2-D); the source group shows the Record
-toggle off with **0 rows** (export disabled). `getState().lanes` has exactly the three boot
-keys.
+shows the presets CTA, width, the `routing` chip and the `VIEW` group (`frames`, `3D`,
+`split`) immediately left of the `?` help button; the readout row's truth disclosure
+(`#truthBlock`) is the **first readout after the badges** and is present in A-only with its
+`A ⊕ B → Z1` header button (`aria-expanded="true"`) and the live counts `23 11 9 21` (the
+`hex`/`dec` readouts follow it, and A·B mode puts the `A`/`B`/`Z1` readouts in the same
+slot after it); the stage bar's lane dropdown reads **Lane 1** (valued `"1"`; the active
+select carries `[data-agent-lane="1"]`) and its pane head keeps the `copy to…` opener
+(the 3-D hinge is hidden in 2-D; `frames` and `split` are in the top bar, D59); the
+source group shows the Record toggle off with **0 rows** (export disabled). `getState().lanes`
+has exactly the three boot keys.
 
 ## Scripted states — CDP driver (link-restored states, agent tab, Record)
 

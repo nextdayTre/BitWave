@@ -1316,7 +1316,7 @@ try {
 
     /* In split 3-D each pane folds its own lane: toggling pane 0 must not move
        pane 1's label. */
-    await click('#stageBar .op.mini');
+    await click('#splitBtn');
     await sleep(250);
     const split = JSON.parse(await evaluate(`JSON.stringify({
       folds: [...document.querySelectorAll('#stageBar .pane-head:not([hidden]) .pane-fold')].map((b) => b.textContent.trim()),
@@ -1383,12 +1383,18 @@ try {
       groupHeads: document.querySelectorAll('#sourcesRows tr.src-group-head').length,
       dest: document.querySelector('#sourcesRows tr.src-binding .src-dest').textContent.trim(),
       chip: document.querySelector('#sourcesRows tr.src-binding .src-state').textContent.trim(),
+      panelTitle: document.querySelector('#sourcesPanel .fp-title').textContent.trim(),
+      panelLabel: document.getElementById('sourcesPanel').getAttribute('aria-label'),
+      buttonText: document.getElementById('sourcesBtn').textContent.trim(),
       hex: document.getElementById('hex').textContent.trim()
     })`));
     assert(state.rows === 6, `source rows: ${state.rows}`);
     assert(state.groupHeads === 3, `source lane groups: ${state.groupHeads}`);
     assert(state.dest.includes('A') && state.dest.includes('payload'), `row label: ${state.dest}`);
     assert(state.chip === 'data', `row state: ${state.chip}`);
+    assert(state.panelTitle === 'routing', `routing panel title: ${state.panelTitle}`);
+    assert(/^Routing/.test(state.panelLabel || ''), `routing panel label: ${state.panelLabel}`);
+    assert(state.buttonText === 'routing', `routing button text: ${state.buttonText}`);
     assert(state.hex === csvPayload, `A after import: ${state.hex}`);
     assert(state.size === '64 bits · 16 nibbles', `size after import: ${state.size}`);
     await click('#sourcesClose');
@@ -1464,9 +1470,10 @@ try {
 
   await runCheck('keyboard · Tab enters the strip and Enter-focus survives a render', async () => {
     await loadApp();
-    /* DOM order: header → help → stage bar (lane set, frames, split, copy) → strip.
-       D47: the per-pane copy opener is the last stage-bar control before the strip
-       (the hinge is hidden in 2-D), so Tab from it must land on the first nibble. */
+    /* DOM order: header (presets, width, routing, frames/3D/split, help) →
+       stage bar (lane set, hinge, copy) → strip. D47/D59: the per-pane copy
+       opener is the last stage-bar control before the strip (the hinge is
+       hidden in 2-D), so Tab from it must land on the first nibble. */
     await evaluate(`document.querySelector('#stageBar .pane-copy').focus()`);
     await pressNative('Tab', 'Tab', 9);
     const entered = await evaluate(`document.activeElement?.closest?.('.nib')?.dataset?.j ?? null`);
@@ -1632,7 +1639,7 @@ try {
     /* Split has two selects; the second is named for its pane. */
     await click('#depthBtn');
     await sleep(200);
-    await click('#stageBar .op.mini');
+    await click('#splitBtn');
     await sleep(250);
     const split = JSON.parse(await evaluate(`JSON.stringify({
       selects: [...document.querySelectorAll('#stageBar .pane-head:not([hidden]) .lane-select')].map((select) => ({
@@ -1719,27 +1726,44 @@ try {
   });
 
   /* 5e. F4 IA — module order, stage bar, copy menu, hex entry, map ------- */
-  await runCheck('ia · stage bar is always visible and owns lane + frames + split', async () => {
+  await runCheck('ia · the header owns frames + routing + split; the stage bar owns lanes + pane controls', async () => {
     await loadApp();
-    let bar = JSON.parse(await evaluate(`JSON.stringify({
-      visible: document.getElementById('stageBar').offsetParent !== null,
-      hasFrames: document.getElementById('stageBar').contains(document.getElementById('framesBtn')),
-      laneSelects: document.querySelectorAll('#stageBar .pane-head:not([hidden]) .lane-select').length,
-      laneOptions: [...document.querySelectorAll('#stageBar .pane-head:not([hidden]) .lane-select option')].length,
-      splitDisabled: document.querySelector('#stageBar .op.mini').getAttribute('aria-disabled'),
-      expr: document.querySelector('#stageBar .stage-expr').textContent,
-      controlsHasLane: document.querySelectorAll('.controls [data-lane]').length,
-      controlsHasSplit: document.querySelectorAll('.controls .op.mini').length,
-      foldsVisible: [...document.querySelectorAll('#stageBar .pane-fold')].filter((b) => !b.hidden).length,
-      copiesVisible: [...document.querySelectorAll('#stageBar .pane-head:not([hidden]) .pane-copy')].length
-    })`));
+    let bar = JSON.parse(await evaluate(`JSON.stringify((() => {
+      const header = document.querySelector('header');
+      const stage = document.getElementById('stageBar');
+      return {
+        visible: stage.offsetParent !== null,
+        headerFrames: header.contains(document.getElementById('framesBtn')),
+        headerRouting: header.contains(document.getElementById('sourcesBtn')),
+        headerSplit: header.contains(document.getElementById('splitBtn')),
+        stageFrames: stage.contains(document.getElementById('framesBtn')),
+        stageSplit: stage.contains(document.getElementById('splitBtn')),
+        laneSelects: document.querySelectorAll('#stageBar .pane-head:not([hidden]) .lane-select').length,
+        laneOptions: [...document.querySelectorAll('#stageBar .pane-head:not([hidden]) .lane-select option')].length,
+        splitDisabled: document.getElementById('splitBtn').getAttribute('aria-disabled'),
+        routingExpanded: document.getElementById('sourcesBtn').getAttribute('aria-expanded'),
+        routingText: document.getElementById('sourcesBtn').textContent.trim(),
+        expr: document.querySelector('#stageBar .stage-expr').textContent,
+        controlsHasLane: document.querySelectorAll('.controls [data-lane]').length,
+        controlsHasRouting: document.querySelectorAll('.controls #sourcesBtn').length,
+        controlsHasSplit: document.querySelectorAll('.controls .op.mini').length,
+        foldsVisible: [...document.querySelectorAll('#stageBar .pane-fold')].filter((b) => !b.hidden).length,
+        copiesVisible: [...document.querySelectorAll('#stageBar .pane-head:not([hidden]) .pane-copy')].length
+      };
+    })())`));
     assert(bar.visible, 'stage bar is hidden in 2-D');
-    assert(bar.hasFrames, 'frames opener is not in the stage bar');
+    assert(bar.headerFrames, 'frames opener is not in the header');
+    assert(bar.headerRouting, 'routing opener is not in the header');
+    assert(bar.headerSplit, 'split is not in the header');
+    assert(!bar.stageFrames && !bar.stageSplit, 'frames/split are still in the stage bar');
     assert(bar.laneSelects === 1, `stage-bar lane selects: ${bar.laneSelects}`);
     assert(bar.laneOptions === 3, `stage-bar lane options: ${bar.laneOptions}`);
     assert(bar.splitDisabled === 'true', `split should be aria-disabled in 2-D: ${bar.splitDisabled}`);
+    assert(bar.routingExpanded === 'false', `routing should start closed: ${bar.routingExpanded}`);
+    assert(bar.routingText === 'routing', `routing opener text: ${JSON.stringify(bar.routingText)}`);
     assert(/LANE 1 · A ⊕ B → Z1/.test(bar.expr), `stage expression: ${JSON.stringify(bar.expr)}`);
     assert(bar.controlsHasLane === 0, 'lane set is duplicated in the controls row');
+    assert(bar.controlsHasRouting === 0, 'routing opener is duplicated in the controls row');
     assert(bar.controlsHasSplit === 0, 'split is duplicated in the controls row');
     assert(bar.foldsVisible === 0, `the D47 hinge should be hidden in 2-D: ${bar.foldsVisible} visible`);
     assert(bar.copiesVisible === 1, `the per-pane copy opener should be in place in 2-D: ${bar.copiesVisible}`);
@@ -1747,31 +1771,39 @@ try {
     await click('#depthBtn');
     await sleep(200);
     bar = JSON.parse(await evaluate(`JSON.stringify({
-      splitDisabled: document.querySelector('#stageBar .op.mini').getAttribute('aria-disabled'),
+      splitDisabled: document.getElementById('splitBtn').getAttribute('aria-disabled'),
+      splitPressed: document.getElementById('splitBtn').getAttribute('aria-pressed'),
       expr: document.querySelector('#stageBar .stage-expr').textContent,
       foldsVisible: [...document.querySelectorAll('#stageBar .pane-fold')].filter((b) => !b.hidden).length,
       foldLabel: document.querySelector('#stageBar .pane-fold:not([hidden])').textContent.trim()
     })`));
     assert(bar.splitDisabled === 'false', 'split should be enabled in 3-D');
+    assert(bar.splitPressed === 'false', 'split should start unpressed in 3-D');
     assert(bar.foldsVisible === 1 && bar.foldLabel === 'A far', `3-D hinge: ${JSON.stringify(bar)}`);
 
-    await click('#stageBar .op.mini');
+    await click('#splitBtn');
     await sleep(250);
     const split = JSON.parse(await evaluate(`JSON.stringify({
       panes: [...document.querySelectorAll('#stageBar .pane-head')].filter((p) => !p.hidden).length,
+      pressed: document.getElementById('splitBtn').getAttribute('aria-pressed'),
       expr: document.querySelector('#stageBar .pane-head[data-pane="1"] .stage-expr').textContent,
       folds: [...document.querySelectorAll('#stageBar .pane-head:not([hidden]) .pane-fold')].length,
       copies: [...document.querySelectorAll('#stageBar .pane-head:not([hidden]) .pane-copy')].length
     })`));
     assert(split.panes === 2, `split panes: ${split.panes}`);
+    assert(split.pressed === 'true', `split chip is not pressed: ${split.pressed}`);
     assert(/C ⊕ D → Z2/.test(split.expr), `split second-pane expression: ${JSON.stringify(split.expr)}`);
     assert(split.folds === 2 && split.copies === 2, `split per-pane controls: ${JSON.stringify(split)}`);
 
-    await click('#stageBar .pane-head[data-pane="1"] .op.mini');
+    await click('#splitBtn');
     await sleep(250);
-    const unsplit = await evaluate(`[...document.querySelectorAll('#stageBar .pane-head')].filter((p) => !p.hidden).length`);
-    assert(unsplit === 1, `returning from split left ${unsplit} panes visible`);
-    return 'stage bar visible in 2-D and 3-D · lane+frames+split+fold+copy single home · split panes';
+    const unsplit = JSON.parse(await evaluate(`JSON.stringify({
+      panes: [...document.querySelectorAll('#stageBar .pane-head')].filter((p) => !p.hidden).length,
+      pressed: document.getElementById('splitBtn').getAttribute('aria-pressed')
+    })`));
+    assert(unsplit.panes === 1, `returning from split left ${unsplit.panes} panes visible`);
+    assert(unsplit.pressed === 'false', 'split chip stayed pressed after unsplitting');
+    return 'header frames/routing/split · stage bar lanes+hinge+copy · split chip toggles panes';
   });
 
   await runCheck('ia · top-bar VIEW control replaces the bottom VIEW row', async () => {
@@ -1783,6 +1815,9 @@ try {
       const help = document.getElementById('helpBtn');
       return {
         inHeader: header.contains(btn),
+        framesInView: view ? view.contains(document.getElementById('framesBtn')) : false,
+        splitInView: view ? view.contains(document.getElementById('splitBtn')) : false,
+        routingInHeader: header.contains(document.getElementById('sourcesBtn')),
         label: view ? view.querySelector('.view-label').textContent.trim() : null,
         groupLabel: view ? view.getAttribute('aria-label') : null,
         leftOfHelp: view ? view.getBoundingClientRect().left < help.getBoundingClientRect().left : false,
@@ -1793,6 +1828,8 @@ try {
       };
     })())`));
     assert(bar.inHeader && bar.inControls === 0, 'the view control is not in the top bar');
+    assert(bar.framesInView && bar.splitInView, 'frames/split are not in the VIEW group');
+    assert(bar.routingInHeader, 'routing is not in the header');
     assert(bar.label === 'view' && bar.groupLabel === 'view', `VIEW label/group: ${JSON.stringify(bar)}`);
     assert(bar.leftOfHelp, 'the VIEW control is not immediately left of the help button');
     assert(bar.text === '3D' && bar.pressed === 'false', `depth button state: ${JSON.stringify(bar)}`);
@@ -1813,7 +1850,7 @@ try {
     );
 
     /* The header must hold the re-homed control at every shipped breakpoint. */
-    for (const [width, height] of [[360, 780], [720, 900], [1440, 900]]) {
+    for (const [width, height] of [[360, 780], [720, 900], [800, 900], [900, 900], [1024, 900], [1440, 900]]) {
       await loadApp({ width, height });
       const fit = JSON.parse(await evaluate(`JSON.stringify((() => {
         const h = document.querySelector('header');
@@ -1823,6 +1860,9 @@ try {
           headerOverflow: h.scrollWidth - h.clientWidth,
           viewVisible: view.offsetParent !== null,
           presetsVisible: document.getElementById('presetsBtn').offsetParent !== null,
+          framesVisible: document.getElementById('framesBtn').offsetParent !== null,
+          splitVisible: document.getElementById('splitBtn').offsetParent !== null,
+          routingVisible: document.getElementById('sourcesBtn').offsetParent !== null,
           depthLeft: document.getElementById('depthBtn').getBoundingClientRect().left,
           helpLeft: document.getElementById('helpBtn').getBoundingClientRect().left
         };
@@ -1831,9 +1871,12 @@ try {
       assert(fit.headerOverflow <= 0, `header content overflows at ${width}: ${fit.headerOverflow}`);
       assert(fit.viewVisible, `the VIEW control is not laid out at ${width}`);
       assert(fit.presetsVisible, `the presets opener is not laid out at ${width}`);
+      assert(fit.framesVisible, `the frames opener is not laid out at ${width}`);
+      assert(fit.splitVisible, `the split control is not laid out at ${width}`);
+      assert(fit.routingVisible, `the routing opener is not laid out at ${width}`);
       assert(fit.helpLeft > fit.depthLeft, `VIEW is not left of ? at ${width}`);
     }
-    return 'VIEW + 3D in the header left of ? · click and Enter toggle · no overflow at 360/720/1440';
+    return 'VIEW + frames + 3D + split + routing in the header left of ? · no overflow at 360–1440';
   });
 
   await runCheck('ia · reserved space: modules and disabled placeholders stay put', async () => {
@@ -1963,7 +2006,7 @@ try {
     /* Split: the second pane's opener is the source lane for its own menu. */
     await click('#depthBtn');
     await waitFor(`document.getElementById('depthBtn').getAttribute('aria-pressed') === 'true'`, '3-D');
-    await click('#stageBar .op.mini');
+    await click('#splitBtn');
     await sleep(250);
     await click('#stageBar .pane-head[data-pane="1"] .pane-copy');
     const splitMenu = JSON.parse(await evaluate(`JSON.stringify({
@@ -2221,7 +2264,7 @@ try {
     /* Split: the disclosure stays bound to the focused lane (pane 0 focus). */
     await click('#depthBtn');
     await sleep(200);
-    await click('#stageBar .op.mini');
+    await click('#splitBtn');
     await sleep(250);
     await click('#stageBar .pane-head[data-pane="0"]');
     await sleep(250);
@@ -2577,7 +2620,7 @@ try {
           await loadApp();
           await click('#depthBtn');
           await sleep(200);
-          await click('#stageBar .op.mini');
+          await click('#splitBtn');
           await sleep(300);
         },
       },

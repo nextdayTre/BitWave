@@ -35,7 +35,7 @@ export function attachKeyboard(deps) {
         return;
       }
       if (e.key === "s" || e.key === "S" || e.code === "KeyS") {
-        /* Split is 3-D only; the stage-bar button is disabled in 2-D too. */
+        /* Split is 3-D only; the header split chip is disabled in 2-D too. */
         if (liveState.view3d) setSplitMode(!liveState.split3d);
         e.preventDefault();
         return;

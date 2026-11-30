@@ -1,5 +1,10 @@
 /**
- * Input source table — two rows per live lane, one row per operand frame.
+ * Routing table (formerly the input source table) — two rows per live lane,
+ * one row per operand frame.
+ *
+ * D59: the opener lives in the top workspace rail and is labelled `routing`;
+ * the component/id names stay `source*` so the bindings engine, tests and agent
+ * selectors remain stable.
  *
  * Moved out of the spike and into the instrument for F3, extended with the
  * external-routing `expr` source (EXTERNAL-ROUTING §4/§6). A row reads one

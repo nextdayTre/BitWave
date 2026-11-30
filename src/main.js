@@ -608,18 +608,26 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
     });
   }
 
+  const splitBtn = document.getElementById("splitBtn");
   const stageBar = createStageBar({
     element: document.getElementById("stageBar"),
-    framesBtn: document.getElementById("framesBtn"),
+    splitBtn,
     selectLane,
     selectFreeFrame: selectFreeFrameFromUi,
     selectLaneInPane,
-    setSplitMode,
     focusSplitPane,
     laneExprText,
     closeFrames: () => frameNav.close(true),
     toggleFold,
     toggleCopy: toggleCopyMenu,
+  });
+
+  /* D59: split moved from the stage bar to the header view chip. The chip is
+     aria-disabled when split is unavailable (2-D, frames view, free frame or a
+     single lane); the keyboard path stays Alt+S. */
+  splitBtn.addEventListener("click", () => {
+    if (splitBtn.getAttribute("aria-disabled") === "true") return;
+    setSplitMode(!S.split3d);
   });
 
   /* D47: the truth table is a disclosure in the readout row. The toggle flips the

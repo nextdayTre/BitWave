@@ -41,6 +41,11 @@
       label + disclosure caret) because presets are the tool's guided
       introduction to LFO / expression modulations; choosing one still loads a
       patch and drives the existing controls rather than moving them
+    · D59 workspace rail (author note 2026-11-30): `frames`, the routing panel
+      opener (renamed from `sources`) and `split` move from the stage bar /
+      `01 // SOURCE` into the top bar. The stage bar keeps lane selection and
+      per-pane hinge/copy only; `VIEW` groups frames, 3D and split; routing is
+      its own workspace chip. Behavior, ids and the panel contract are unchanged
     · F4 accessibility: every operand nibble is a focusable spinbutton (keyboard
       editing), the canvas has a live text alternative, there is one polite live
       region for committed changes, reduced motion is honoured and targets are
@@ -4279,14 +4284,16 @@ function createFrameNavigator(deps) {
 }
 // src/ui/stage-bar.js
 /**
-* Stage bar — the single canonical home of lane selection, the frames view toggle,
-* `split`, the 3-D hinge and `copy to…` (F4 IA, DESIGN §8; D47).
+* Stage bar — the canonical home of lane selection, the 3-D hinge and `copy to…`
+* (F4 IA, DESIGN §8; D47; D59).
 *
-* Always visible: in 2-D it shows the live lane set, `frames`, a disabled `split`,
-* `LANE 1 · A ⊕ B → Z1` and `copy to…`; in 3-D it adds the per-pane focus dots and
-* the per-pane hinge (`A far` / `B far`, independent per pane); in split mode there
-* is a second pane head with its own hinge and its own copy menu. While the frames
-* view is open it shrinks to `Lanes` (D42).
+* D59 moves the view/workspace controls to the top bar: `frames`, `split` and
+* the routing panel opener. The stage bar now carries only lane selection and
+* the per-pane controls. Always visible: in 2-D it shows the live lane set,
+* `LANE 1 · A ⊕ B → Z1` and `copy to…`; in 3-D it adds the per-pane focus dots
+* and the per-pane hinge (`A far` / `B far`, independent per pane); in split
+* mode there is a second pane head with its own hinge and its own copy menu.
+* While the frames view is open it shrinks to `Lanes` (D42).
 *
 * D46: with a dynamic lane set the old `1 | 2 | 3` radiogroup is one native
 * `<select class="op lane-select">` per pane — options are the live lanes,
@@ -4307,7 +4314,7 @@ function createFrameNavigator(deps) {
 * focused lane.
 */
 function createStageBar(deps) {
-	const { element, framesBtn, selectLane, selectFreeFrame, selectLaneInPane, setSplitMode, focusSplitPane, laneExprText, closeFrames, toggleFold, toggleCopy } = deps;
+	const { element, selectLane, selectFreeFrame, selectLaneInPane, focusSplitPane, laneExprText, closeFrames, toggleFold, toggleCopy, splitBtn } = deps;
 	let stageDom = null;
 	function makeSelect(paneIdx) {
 		const select = document.createElement("select");
@@ -4328,7 +4335,6 @@ function createStageBar(deps) {
 		return select;
 	}
 	function buildStageBar() {
-		const keep = [...element.children];
 		const makePane = (paneIdx) => {
 			const wrap = document.createElement("div");
 			wrap.className = "pane-head";
@@ -4340,18 +4346,6 @@ function createStageBar(deps) {
 			wrap.appendChild(dot);
 			const select = makeSelect(paneIdx);
 			wrap.appendChild(select);
-			if (paneIdx === 0 && framesBtn) wrap.appendChild(framesBtn);
-			const spBtn = document.createElement("button");
-			spBtn.type = "button";
-			spBtn.className = "op mini";
-			spBtn.textContent = "split";
-			spBtn.setAttribute("aria-pressed", "false");
-			spBtn.addEventListener("click", (ev) => {
-				ev.stopPropagation();
-				if (!S.view3d && !S.split3d) return;
-				setSplitMode(!S.split3d);
-			});
-			wrap.appendChild(spBtn);
 			const expr = document.createElement("span");
 			expr.className = "stage-expr";
 			wrap.appendChild(expr);
@@ -4386,7 +4380,6 @@ function createStageBar(deps) {
 				dot,
 				select,
 				expr,
-				spBtn,
 				fold,
 				copy
 			};
@@ -4407,7 +4400,6 @@ function createStageBar(deps) {
 		lanesBtn.addEventListener("click", () => closeFrames());
 		element.appendChild(lanesBtn);
 		stageDom.lanesBtn = lanesBtn;
-		for (const node of keep) if (node !== framesBtn && node.parentNode !== element) node.remove();
 	}
 	/** Keep one pane's native select in step with the live lane set (and free frames). */
 	function syncSelect(select, active, laneKeys, freeKeys = []) {
@@ -4465,9 +4457,16 @@ function createStageBar(deps) {
 	function clearAgentLane(select) {
 		if (select.hasAttribute("data-agent-lane")) select.removeAttribute("data-agent-lane");
 	}
-	function setSplitEnabled(btn, enabled) {
-		btn.setAttribute("aria-disabled", String(!enabled));
-		btn.title = enabled ? "Split the 3-D view into two side-by-side visualizers (Alt+S)" : "Split is 3-D only — turn on 3D first (Alt+S)";
+	/** D59: the header split chip mirrors the 3-D/lanes state that used to live
+	on the stage-bar pane button. It stays in place and aria-disabled when
+	split is unavailable. */
+	function syncSplitButton(laneKeys, ff) {
+		if (!splitBtn) return;
+		const canSplit = S.view3d && !S.framesView && !ff && laneKeys.length > 1;
+		splitBtn.setAttribute("aria-pressed", String(S.split3d));
+		splitBtn.classList.toggle("on", S.split3d);
+		splitBtn.setAttribute("aria-disabled", String(!canSplit));
+		splitBtn.title = !S.view3d ? "Split is 3-D only — turn on 3D first (Alt+S)" : S.framesView ? "Return to the lanes view to split" : ff ? "Split is for paired lanes" : laneKeys.length < 2 ? "Split needs two live lanes" : "Split the 3-D view into two side-by-side visualizers (Alt+S)";
 	}
 	/** D47: keep one pane's hinge in step with that lane's session fold state. */
 	function syncFold(pane, laneKey) {
@@ -4492,6 +4491,8 @@ function createStageBar(deps) {
 		const laneKeys = liveLaneKeys();
 		const freeKeys = liveFreeFrameKeys();
 		const canCopy = laneKeys.length > 1;
+		const ff = curFreeFrame();
+		syncSplitButton(laneKeys, ff);
 		clearAgentLane(p0.select);
 		clearAgentLane(p1.select);
 		p0.select.removeAttribute("data-agent-frame");
@@ -4506,17 +4507,11 @@ function createStageBar(deps) {
 			p1.wrap.hidden = true;
 			return;
 		}
-		const ff = curFreeFrame();
 		if (ff) {
 			const name = freeFrameName(ff.key);
 			p0.dot.hidden = true;
 			p0.wrap.classList.add("focused");
 			p0.wrap.hidden = false;
-			p0.spBtn.hidden = false;
-			p0.spBtn.setAttribute("aria-pressed", "false");
-			p0.spBtn.classList.remove("on");
-			setSplitEnabled(p0.spBtn, false);
-			p0.spBtn.title = "Split is for paired lanes";
 			syncSelect(p0.select, name, laneKeys, freeKeys);
 			const parts = [name];
 			if (ff.label) parts.push(ff.label);
@@ -4535,10 +4530,6 @@ function createStageBar(deps) {
 			p0.dot.hidden = true;
 			p0.wrap.classList.add("focused");
 			p0.wrap.hidden = false;
-			p0.spBtn.hidden = false;
-			p0.spBtn.setAttribute("aria-pressed", "false");
-			p0.spBtn.classList.remove("on");
-			setSplitEnabled(p0.spBtn, false);
 			syncSelect(p0.select, S.laneKey, laneKeys, freeKeys);
 			p0.expr.textContent = laneExprText(curLane(), true);
 			syncFold(p0, S.laneKey);
@@ -4551,10 +4542,6 @@ function createStageBar(deps) {
 			p0.dot.hidden = true;
 			p0.wrap.classList.add("focused");
 			p0.wrap.hidden = false;
-			p0.spBtn.hidden = false;
-			p0.spBtn.setAttribute("aria-pressed", "false");
-			p0.spBtn.classList.remove("on");
-			setSplitEnabled(p0.spBtn, true);
 			syncSelect(p0.select, S.laneKey, laneKeys, freeKeys);
 			p0.expr.textContent = laneExprText(sl, true);
 			syncFold(p0, S.laneKey);
@@ -4564,7 +4551,6 @@ function createStageBar(deps) {
 			const k0 = S.splitPair[0], k1 = S.splitPair[1];
 			p0.dot.hidden = false;
 			p0.wrap.hidden = false;
-			p0.spBtn.hidden = true;
 			p0.wrap.classList.toggle("focused", S.activePane === 0);
 			syncSelect(p0.select, k0, laneKeys);
 			p0.expr.textContent = laneExprText(S.lanes[k0], false);
@@ -4572,10 +4558,6 @@ function createStageBar(deps) {
 			syncCopy(p0, k0, canCopy);
 			p1.wrap.hidden = false;
 			p1.dot.hidden = false;
-			p1.spBtn.hidden = false;
-			p1.spBtn.setAttribute("aria-pressed", "true");
-			p1.spBtn.classList.add("on");
-			setSplitEnabled(p1.spBtn, true);
 			p1.wrap.classList.toggle("focused", S.activePane === 1);
 			syncSelect(p1.select, k1, laneKeys);
 			p1.expr.textContent = laneExprText(S.lanes[k1], false);
@@ -5372,7 +5354,12 @@ function createCsvImport(deps) {
 }
 // src/ui/source-table.js
 /**
-* Input source table — two rows per live lane, one row per operand frame.
+* Routing table (formerly the input source table) — two rows per live lane,
+* one row per operand frame.
+*
+* D59: the opener lives in the top workspace rail and is labelled `routing`;
+* the component/id names stay `source*` so the bindings engine, tests and agent
+* selectors remain stable.
 *
 * Moved out of the spike and into the instrument for F3, extended with the
 * external-routing `expr` source (EXTERNAL-ROUTING §4/§6). A row reads one
@@ -12987,18 +12974,22 @@ var getPad = () => PAD;
 			if (frame === "a" || frame === "b" || frame === "z") frameNav.selectFrame(S.laneKey, frame);
 		});
 	}
+	const splitBtn = document.getElementById("splitBtn");
 	const stageBar = createStageBar({
 		element: document.getElementById("stageBar"),
-		framesBtn: document.getElementById("framesBtn"),
+		splitBtn,
 		selectLane,
 		selectFreeFrame: selectFreeFrameFromUi,
 		selectLaneInPane,
-		setSplitMode,
 		focusSplitPane,
 		laneExprText,
 		closeFrames: () => frameNav.close(true),
 		toggleFold,
 		toggleCopy: toggleCopyMenu
+	});
+	splitBtn.addEventListener("click", () => {
+		if (splitBtn.getAttribute("aria-disabled") === "true") return;
+		setSplitMode(!S.split3d);
 	});
 	const truthToggle = document.getElementById("truthToggle");
 	if (truthToggle) truthToggle.addEventListener("click", () => {
@@ -14122,14 +14113,60 @@ var getPad = () => PAD;
     flex: 0 0 auto;
   }
 
-  /* D47: the wave-view control lives in the header (VIEW + 3D toggle), just
-     left of the help `?`. Same op-button tokens; no new colour. */
+  /* D59 — top-bar workspace chips. They share the presets button's height,
+     radius and icon language, but stay outline/neutral: only the presets CTA is
+     a filled accent so the demo entry keeps the header's focal point. */
+  button.op.header-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 26px;
+    padding: 3px 7px;
+    color: var(--text);
+    background: var(--panel-hi);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.2;
+  }
+
+  button.op.header-chip:hover {
+    background: var(--panel-hover);
+    border-color: var(--line-hi);
+  }
+
+  button.op.header-chip[aria-pressed="true"],
+  button.op.header-chip[aria-expanded="true"],
+  button.op.header-chip.on {
+    color: var(--accent-hi);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+  }
+
+  button.op.header-chip[aria-disabled="true"] {
+    opacity: 0.42;
+    cursor: default;
+  }
+
+  .header-chip .chip-ico {
+    width: 13px;
+    height: 13px;
+    flex: 0 0 auto;
+    overflow: visible;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   .header-view {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     flex: 0 0 auto;
-    padding: 2px 3px 2px 9px;
+    padding: 2px 3px 2px 8px;
     background: var(--surface);
     border: 1px solid var(--line-soft);
     border-radius: 6px;
@@ -14143,14 +14180,16 @@ var getPad = () => PAD;
     color: var(--dim);
   }
 
-  .header-view .op,
+  .header-view .op {
+    min-height: 26px;
+    padding: 3px 7px;
+    font-size: 10.5px;
+  }
+
   #helpBtn {
     min-height: 26px;
     padding: 3px 9px;
     font-size: 11px;
-  }
-
-  #helpBtn {
     min-width: 28px;
     border-radius: 6px;
   }
@@ -16179,18 +16218,20 @@ var getPad = () => PAD;
     white-space: pre;
   }
 
-  @media (max-width: 720px) {
-    :root { --pad: 16px; }
+  @media (max-width: 840px) {
+    /* D59: the workspace rail needs the wrap earlier than the rest of the
+       mobile layout; keep the brand intact rather than squeezing it away. */
     header { flex-wrap: wrap; gap: 10px; padding-top: 10px; padding-bottom: 10px; }
     .title p { display: none; }
-    /* D56: row 1 keeps the brand and the VIEW/`?` pair; row 2 carries the
-       presets opener beside the width slider. */
     .header-mid { order: 2; width: 100%; gap: 8px; flex-wrap: wrap; }
     .sizer { width: auto; flex: 1 1 auto; order: 0; gap: 8px; padding: 3px 10px; }
-    /* D47: the VIEW control stays beside `?` on the first header row. */
     .header-actions { order: 1; }
     .sizer input[type="range"] { flex: 1 1 auto; width: auto; min-width: 72px; }
     #sizeOut { min-width: 0; font-size: 11px; }
+  }
+
+  @media (max-width: 720px) {
+    :root { --pad: 16px; }
     .controls { gap: 8px; }
     .controls > .group:nth-of-type(n) { flex: 1 1 100%; }
     .kv.wide { flex-basis: 100%; }
@@ -16199,15 +16240,30 @@ var getPad = () => PAD;
     .pane-head { gap: 5px; padding: 3px 6px; }
   }
 
+  @media (max-width: 1100px) {
+    /* D59: the workspace rail is icon-first below 1100 px — labels collapse
+       before the brand/tagline has to be squeezed. Exact aria-labels and titles
+       keep the controls named. */
+    .header-chip .chip-label,
+    .view-label { display: none; }
+  }
+
+  @media (max-width: 520px) {
+    button.op.header-chip { padding: 3px 6px; }
+    .header-view { gap: 3px; padding: 2px 3px; }
+  }
+
   @media (max-width: 480px) {
     /* D56: at the narrowest widths the picker joins the brand row and the
        width slider keeps the full-width row it had before. */
     .header-mid { display: contents; }
     #presetsBtn { order: 1; }
     .sizer { order: 2; width: 100%; flex: 0 1 auto; }
-    /* D57: the caret is the least important cue; dropping it keeps the CTA
-       inside the 360 px brand row. */
-    .presets-caret { display: none; }
+    /* D59: at the narrowest widths the preset CTA keeps its play chip and
+       caret but drops the word, so it can share the brand row with the
+       workspace chips; the accessible name stays `presets`. */
+    .presets-word { display: none; }
+    button.op.presets-cta { gap: 4px; padding: 3px 5px 3px 4px; }
   }
 
   /* ── accessibility floor ─────────────────────────────────── */
@@ -16276,6 +16332,7 @@ var getPad = () => PAD;
        pre-programmed LFO / expression patch and drives the controls below. -->
   <div class="header-mid">
     <button class="op presets-cta" id="presetsBtn" type="button" aria-haspopup="menu" aria-expanded="false"
+            aria-label="presets"
             title="Preset demos — load a pre-programmed LFO / expression modulation patch and drive the controls below">
       <span class="presets-play" aria-hidden="true">
         <svg viewBox="0 0 10 10" focusable="false"><path d="M3 2.1 8.2 5 3 7.9Z" /></svg>
@@ -16289,13 +16346,48 @@ var getPad = () => PAD;
       <output id="sizeOut" for="size">64 bits · 16 nibbles</output>
     </div>
   </div>
-  <!-- D47: the wave-view control lives in the top bar (VIEW + 3D), immediately
-       left of the help `?`; the bottom VIEW row is gone. Same id, pressed state,
-       title and keyboard path as before. -->
+  <!-- D47/D59: the top bar is the workspace rail. D59 moves `frames`, the
+       routing panel opener and `split` up here: they are view/panel controls,
+       not signal operations, so the stage bar can stay lane-focused. -->
   <div class="header-actions">
+    <button class="op header-chip" id="sourcesBtn" type="button" aria-expanded="false" aria-controls="sourcesPanel"
+            aria-label="routing" title="Show the routing table — one source per input">
+      <svg class="chip-ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+        <circle cx="3" cy="7" r="1.5" />
+        <circle cx="11" cy="3.2" r="1.5" />
+        <circle cx="11" cy="10.8" r="1.5" />
+        <path d="M4.4 6.3 9.6 3.8M4.4 7.7 9.6 10.2" />
+      </svg>
+      <span class="chip-label">routing</span>
+    </button>
     <div class="header-view" role="group" aria-label="view">
       <span class="view-label" aria-hidden="true">view</span>
-      <button class="op" id="depthBtn" aria-pressed="false" title="Show the depth field: A at frame 1, Z at 128, B at 256">3D</button>
+      <button class="op header-chip" id="framesBtn" type="button" aria-pressed="false"
+              aria-label="frames" title="Browse every frame as a card">
+        <svg class="chip-ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+          <rect x="1.6" y="1.6" width="4.6" height="4.6" rx="1" />
+          <rect x="7.8" y="1.6" width="4.6" height="4.6" rx="1" />
+          <rect x="1.6" y="7.8" width="4.6" height="4.6" rx="1" />
+          <rect x="7.8" y="7.8" width="4.6" height="4.6" rx="1" />
+        </svg>
+        <span class="chip-label">frames</span>
+      </button>
+      <button class="op header-chip" id="depthBtn" aria-pressed="false"
+              aria-label="3D" title="Show the depth field: A at frame 1, Z at 128, B at 256">
+        <svg class="chip-ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+          <path d="M7 1.6 12.2 4.4 12.2 9.6 7 12.4 1.8 9.6 1.8 4.4Z" />
+          <path d="M1.8 4.4 7 7.2 12.2 4.4M7 7.2V12.4" />
+        </svg>
+        <span class="chip-label">3D</span>
+      </button>
+      <button class="op header-chip" id="splitBtn" type="button" aria-pressed="false" aria-disabled="true"
+              aria-label="split" title="Split is 3-D only — turn on 3D first (Alt+S)">
+        <svg class="chip-ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+          <rect x="1.6" y="2.2" width="4.4" height="9.6" rx="1" />
+          <rect x="8" y="2.2" width="4.4" height="9.6" rx="1" />
+        </svg>
+        <span class="chip-label">split</span>
+      </button>
     </div>
     <button class="op" id="helpBtn" type="button" aria-expanded="false" aria-controls="helpPanel" aria-keyshortcuts="?" title="Keyboard map (?)">?</button>
   </div>
@@ -16305,14 +16397,12 @@ var getPad = () => PAD;
 <section class="stage" aria-label="waveform stage">
   <canvas id="wave" role="img" aria-label="2-D waveform plot of the register"></canvas>
   <div class="hint" id="hint">drag a nibble · click a bit · Tab to edit</div>
-  <div class="stage-bar" id="stageBar" role="group" aria-label="stage">
-    <button class="op" id="framesBtn" type="button" aria-pressed="false" title="Browse every frame as a card">frames</button>
-  </div>
+  <div class="stage-bar" id="stageBar" role="group" aria-label="stage"></div>
 
-  <aside class="sources-panel" id="sourcesPanel" hidden aria-label="Input source table">
+  <aside class="sources-panel" id="sourcesPanel" hidden aria-label="Routing — one source per input">
     <div class="fp-head">
-      <h2 class="fp-title">sources</h2>
-      <button class="op" id="sourcesClose" type="button" aria-label="× close source table" title="Close (Esc)">×</button>
+      <h2 class="fp-title">routing</h2>
+      <button class="op" id="sourcesClose" type="button" aria-label="× close routing" title="Close (Esc)">×</button>
     </div>
     <div class="src-body">
       <table class="src-table">
@@ -16459,7 +16549,6 @@ var getPad = () => PAD;
       <button class="op" id="nextEx" title="Next example (→)" aria-label="▶ next example">▶</button>
     </div>
     <span class="excount" id="exCount">— / —</span>
-    <button class="op" id="sourcesBtn" aria-expanded="false" aria-controls="sourcesPanel" title="Show the live operand bindings">sources</button>
     <div class="seg" id="obsSeg" role="group" aria-label="observation logger">
       <button class="op" id="logObsBtn" title="Log current observation">log</button>
       <button class="op" id="exportObsBtn" title="Export observations to CSV">export</button>

@@ -1,12 +1,14 @@
 /**
- * Stage bar — the single canonical home of lane selection, the frames view toggle,
- * `split`, the 3-D hinge and `copy to…` (F4 IA, DESIGN §8; D47).
+ * Stage bar — the canonical home of lane selection, the 3-D hinge and `copy to…`
+ * (F4 IA, DESIGN §8; D47; D59).
  *
- * Always visible: in 2-D it shows the live lane set, `frames`, a disabled `split`,
- * `LANE 1 · A ⊕ B → Z1` and `copy to…`; in 3-D it adds the per-pane focus dots and
- * the per-pane hinge (`A far` / `B far`, independent per pane); in split mode there
- * is a second pane head with its own hinge and its own copy menu. While the frames
- * view is open it shrinks to `Lanes` (D42).
+ * D59 moves the view/workspace controls to the top bar: `frames`, `split` and
+ * the routing panel opener. The stage bar now carries only lane selection and
+ * the per-pane controls. Always visible: in 2-D it shows the live lane set,
+ * `LANE 1 · A ⊕ B → Z1` and `copy to…`; in 3-D it adds the per-pane focus dots
+ * and the per-pane hinge (`A far` / `B far`, independent per pane); in split
+ * mode there is a second pane head with its own hinge and its own copy menu.
+ * While the frames view is open it shrinks to `Lanes` (D42).
  *
  * D46: with a dynamic lane set the old `1 | 2 | 3` radiogroup is one native
  * `<select class="op lane-select">` per pane — options are the live lanes,
@@ -39,16 +41,15 @@ import {
 export function createStageBar(deps) {
   const {
     element,
-    framesBtn,
     selectLane,
     selectFreeFrame,
     selectLaneInPane,
-    setSplitMode,
     focusSplitPane,
     laneExprText,
     closeFrames,
     toggleFold,
     toggleCopy,
+    splitBtn,
   } = deps;
   let stageDom = null;
 
@@ -74,10 +75,6 @@ export function createStageBar(deps) {
   }
 
   function buildStageBar() {
-    /* The static `frames` opener lives in the stage-bar markup so it is found
-       by id before this build; keep that node and re-house it in pane 0. */
-    const keep = [...element.children];
-
     const makePane = (paneIdx) => {
       const wrap = document.createElement("div");
       wrap.className = "pane-head";
@@ -91,20 +88,6 @@ export function createStageBar(deps) {
 
       const select = makeSelect(paneIdx);
       wrap.appendChild(select);
-
-      if (paneIdx === 0 && framesBtn) wrap.appendChild(framesBtn);
-
-      const spBtn = document.createElement("button");
-      spBtn.type = "button";
-      spBtn.className = "op mini";
-      spBtn.textContent = "split";
-      spBtn.setAttribute("aria-pressed", "false");
-      spBtn.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        if (!S.view3d && !S.split3d) return;   // split is 3-D only; stays in place
-        setSplitMode(!S.split3d);
-      });
-      wrap.appendChild(spBtn);
 
       const expr = document.createElement("span");
       expr.className = "stage-expr";
@@ -143,7 +126,7 @@ export function createStageBar(deps) {
       });
 
       element.appendChild(wrap);
-      return { wrap, dot, select, expr, spBtn, fold, copy };
+      return { wrap, dot, select, expr, fold, copy };
     };
 
     element.textContent = "";
@@ -162,11 +145,6 @@ export function createStageBar(deps) {
     lanesBtn.addEventListener("click", () => closeFrames());
     element.appendChild(lanesBtn);
     stageDom.lanesBtn = lanesBtn;
-
-    /* makePane(0) re-appended the captured frames opener; drop unused extras. */
-    for (const node of keep) {
-      if (node !== framesBtn && node.parentNode !== element) node.remove();
-    }
   }
 
   /** Keep one pane's native select in step with the live lane set (and free frames). */
@@ -234,11 +212,24 @@ export function createStageBar(deps) {
     if (select.hasAttribute("data-agent-lane")) select.removeAttribute("data-agent-lane");
   }
 
-  function setSplitEnabled(btn, enabled) {
-    btn.setAttribute("aria-disabled", String(!enabled));
-    btn.title = enabled
-      ? "Split the 3-D view into two side-by-side visualizers (Alt+S)"
-      : "Split is 3-D only — turn on 3D first (Alt+S)";
+  /** D59: the header split chip mirrors the 3-D/lanes state that used to live
+      on the stage-bar pane button. It stays in place and aria-disabled when
+      split is unavailable. */
+  function syncSplitButton(laneKeys, ff) {
+    if (!splitBtn) return;
+    const canSplit = S.view3d && !S.framesView && !ff && laneKeys.length > 1;
+    splitBtn.setAttribute("aria-pressed", String(S.split3d));
+    splitBtn.classList.toggle("on", S.split3d);
+    splitBtn.setAttribute("aria-disabled", String(!canSplit));
+    splitBtn.title = !S.view3d
+      ? "Split is 3-D only — turn on 3D first (Alt+S)"
+      : S.framesView
+        ? "Return to the lanes view to split"
+        : ff
+          ? "Split is for paired lanes"
+          : laneKeys.length < 2
+            ? "Split needs two live lanes"
+            : "Split the 3-D view into two side-by-side visualizers (Alt+S)";
   }
 
   /** D47: keep one pane's hinge in step with that lane's session fold state. */
@@ -280,6 +271,8 @@ export function createStageBar(deps) {
     const laneKeys = liveLaneKeys();
     const freeKeys = liveFreeFrameKeys();
     const canCopy = laneKeys.length > 1;
+    const ff = curFreeFrame();
+    syncSplitButton(laneKeys, ff);
     clearAgentLane(p0.select);
     clearAgentLane(p1.select);
     p0.select.removeAttribute("data-agent-frame");
@@ -296,17 +289,11 @@ export function createStageBar(deps) {
       return;
     }
 
-    const ff = curFreeFrame();
     if (ff) {
       const name = freeFrameName(ff.key);
       p0.dot.hidden = true;
       p0.wrap.classList.add("focused");
       p0.wrap.hidden = false;
-      p0.spBtn.hidden = false;
-      p0.spBtn.setAttribute("aria-pressed", "false");
-      p0.spBtn.classList.remove("on");
-      setSplitEnabled(p0.spBtn, false);
-      p0.spBtn.title = "Split is for paired lanes";
       syncSelect(p0.select, name, laneKeys, freeKeys);
       const parts = [name];
       if (ff.label) parts.push(ff.label);
@@ -326,10 +313,6 @@ export function createStageBar(deps) {
       p0.dot.hidden = true;
       p0.wrap.classList.add("focused");
       p0.wrap.hidden = false;
-      p0.spBtn.hidden = false;
-      p0.spBtn.setAttribute("aria-pressed", "false");
-      p0.spBtn.classList.remove("on");
-      setSplitEnabled(p0.spBtn, false);
       syncSelect(p0.select, S.laneKey, laneKeys, freeKeys);
       p0.expr.textContent = laneExprText(curLane(), true);
       syncFold(p0, S.laneKey);
@@ -343,10 +326,6 @@ export function createStageBar(deps) {
       p0.dot.hidden = true;
       p0.wrap.classList.add("focused");
       p0.wrap.hidden = false;
-      p0.spBtn.hidden = false;
-      p0.spBtn.setAttribute("aria-pressed", "false");
-      p0.spBtn.classList.remove("on");
-      setSplitEnabled(p0.spBtn, true);
       syncSelect(p0.select, S.laneKey, laneKeys, freeKeys);
       p0.expr.textContent = laneExprText(sl, true);
       syncFold(p0, S.laneKey);
@@ -356,7 +335,6 @@ export function createStageBar(deps) {
       const k0 = S.splitPair[0], k1 = S.splitPair[1];
       p0.dot.hidden = false;
       p0.wrap.hidden = false;
-      p0.spBtn.hidden = true;
       p0.wrap.classList.toggle("focused", S.activePane === 0);
       syncSelect(p0.select, k0, laneKeys);
       p0.expr.textContent = laneExprText(S.lanes[k0], false);
@@ -365,10 +343,6 @@ export function createStageBar(deps) {
 
       p1.wrap.hidden = false;
       p1.dot.hidden = false;
-      p1.spBtn.hidden = false;
-      p1.spBtn.setAttribute("aria-pressed", "true");
-      p1.spBtn.classList.add("on");
-      setSplitEnabled(p1.spBtn, true);
       p1.wrap.classList.toggle("focused", S.activePane === 1);
       syncSelect(p1.select, k1, laneKeys);
       p1.expr.textContent = laneExprText(S.lanes[k1], false);

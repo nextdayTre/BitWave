@@ -41,6 +41,11 @@
       label + disclosure caret) because presets are the tool's guided
       introduction to LFO / expression modulations; choosing one still loads a
       patch and drives the existing controls rather than moving them
+    · D59 workspace rail (author note 2026-11-30): `frames`, the routing panel
+      opener (renamed from `sources`) and `split` move from the stage bar /
+      `01 // SOURCE` into the top bar. The stage bar keeps lane selection and
+      per-pane hinge/copy only; `VIEW` groups frames, 3D and split; routing is
+      its own workspace chip. Behavior, ids and the panel contract are unchanged
     · F4 accessibility: every operand nibble is a focusable spinbutton (keyboard
       editing), the canvas has a live text alternative, there is one polite live
       region for committed changes, reduced motion is honoured and targets are
@@ -75,6 +80,7 @@
        pre-programmed LFO / expression patch and drives the controls below. -->
   <div class="header-mid">
     <button class="op presets-cta" id="presetsBtn" type="button" aria-haspopup="menu" aria-expanded="false"
+            aria-label="presets"
             title="Preset demos — load a pre-programmed LFO / expression modulation patch and drive the controls below">
       <span class="presets-play" aria-hidden="true">
         <svg viewBox="0 0 10 10" focusable="false"><path d="M3 2.1 8.2 5 3 7.9Z" /></svg>
@@ -88,13 +94,48 @@
       <output id="sizeOut" for="size">64 bits · 16 nibbles</output>
     </div>
   </div>
-  <!-- D47: the wave-view control lives in the top bar (VIEW + 3D), immediately
-       left of the help `?`; the bottom VIEW row is gone. Same id, pressed state,
-       title and keyboard path as before. -->
+  <!-- D47/D59: the top bar is the workspace rail. D59 moves `frames`, the
+       routing panel opener and `split` up here: they are view/panel controls,
+       not signal operations, so the stage bar can stay lane-focused. -->
   <div class="header-actions">
+    <button class="op header-chip" id="sourcesBtn" type="button" aria-expanded="false" aria-controls="sourcesPanel"
+            aria-label="routing" title="Show the routing table — one source per input">
+      <svg class="chip-ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+        <circle cx="3" cy="7" r="1.5" />
+        <circle cx="11" cy="3.2" r="1.5" />
+        <circle cx="11" cy="10.8" r="1.5" />
+        <path d="M4.4 6.3 9.6 3.8M4.4 7.7 9.6 10.2" />
+      </svg>
+      <span class="chip-label">routing</span>
+    </button>
     <div class="header-view" role="group" aria-label="view">
       <span class="view-label" aria-hidden="true">view</span>
-      <button class="op" id="depthBtn" aria-pressed="false" title="Show the depth field: A at frame 1, Z at 128, B at 256">3D</button>
+      <button class="op header-chip" id="framesBtn" type="button" aria-pressed="false"
+              aria-label="frames" title="Browse every frame as a card">
+        <svg class="chip-ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+          <rect x="1.6" y="1.6" width="4.6" height="4.6" rx="1" />
+          <rect x="7.8" y="1.6" width="4.6" height="4.6" rx="1" />
+          <rect x="1.6" y="7.8" width="4.6" height="4.6" rx="1" />
+          <rect x="7.8" y="7.8" width="4.6" height="4.6" rx="1" />
+        </svg>
+        <span class="chip-label">frames</span>
+      </button>
+      <button class="op header-chip" id="depthBtn" aria-pressed="false"
+              aria-label="3D" title="Show the depth field: A at frame 1, Z at 128, B at 256">
+        <svg class="chip-ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+          <path d="M7 1.6 12.2 4.4 12.2 9.6 7 12.4 1.8 9.6 1.8 4.4Z" />
+          <path d="M1.8 4.4 7 7.2 12.2 4.4M7 7.2V12.4" />
+        </svg>
+        <span class="chip-label">3D</span>
+      </button>
+      <button class="op header-chip" id="splitBtn" type="button" aria-pressed="false" aria-disabled="true"
+              aria-label="split" title="Split is 3-D only — turn on 3D first (Alt+S)">
+        <svg class="chip-ico" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+          <rect x="1.6" y="2.2" width="4.4" height="9.6" rx="1" />
+          <rect x="8" y="2.2" width="4.4" height="9.6" rx="1" />
+        </svg>
+        <span class="chip-label">split</span>
+      </button>
     </div>
     <button class="op" id="helpBtn" type="button" aria-expanded="false" aria-controls="helpPanel" aria-keyshortcuts="?" title="Keyboard map (?)">?</button>
   </div>
@@ -104,14 +145,12 @@
 <section class="stage" aria-label="waveform stage">
   <canvas id="wave" role="img" aria-label="2-D waveform plot of the register"></canvas>
   <div class="hint" id="hint">drag a nibble · click a bit · Tab to edit</div>
-  <div class="stage-bar" id="stageBar" role="group" aria-label="stage">
-    <button class="op" id="framesBtn" type="button" aria-pressed="false" title="Browse every frame as a card">frames</button>
-  </div>
+  <div class="stage-bar" id="stageBar" role="group" aria-label="stage"></div>
 
-  <aside class="sources-panel" id="sourcesPanel" hidden aria-label="Input source table">
+  <aside class="sources-panel" id="sourcesPanel" hidden aria-label="Routing — one source per input">
     <div class="fp-head">
-      <h2 class="fp-title">sources</h2>
-      <button class="op" id="sourcesClose" type="button" aria-label="× close source table" title="Close (Esc)">×</button>
+      <h2 class="fp-title">routing</h2>
+      <button class="op" id="sourcesClose" type="button" aria-label="× close routing" title="Close (Esc)">×</button>
     </div>
     <div class="src-body">
       <table class="src-table">
@@ -258,7 +297,6 @@
       <button class="op" id="nextEx" title="Next example (→)" aria-label="▶ next example">▶</button>
     </div>
     <span class="excount" id="exCount">— / —</span>
-    <button class="op" id="sourcesBtn" aria-expanded="false" aria-controls="sourcesPanel" title="Show the live operand bindings">sources</button>
     <div class="seg" id="obsSeg" role="group" aria-label="observation logger">
       <button class="op" id="logObsBtn" title="Log current observation">log</button>
       <button class="op" id="exportObsBtn" title="Export observations to CSV">export</button>

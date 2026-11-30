@@ -38,7 +38,9 @@ expression primitives (`rol`, `ror`, `conj`, `anti`, `lerp`, `collapse`, `attrac
 AST-aware topological evaluation, the `clock` LFO mode, and four Chime / Seed Calculus
 presets (see [`docs/BITWAVE-SEED-CALCULUS.md`](docs/BITWAVE-SEED-CALCULUS.md)). Two
 author-invited creative patches — **Vector Wavetable Orbit** (bilinear four-corner morph)
-and **Bit-Reversal Prism** (FFT bit-order mirror) — extend the catalog to 17 (D58).
+and **Bit-Reversal Prism** (FFT bit-order mirror) — extend the catalog to 17 (D58). The
+D59 workspace rail moves `frames`, `routing` (the renamed routing-table opener) and
+`split` into the top bar; the stage bar keeps lane selection and per-pane controls.
 
 ## Quick start
 
@@ -271,7 +273,12 @@ Rules:
    `presets…` opener from `01 // SOURCE` into the top bar beside the width slider, between
    the brand/tagline and that slider — a layout re-homing with unchanged preset logic; the
    D57 treatment presents that opener as an accent demo CTA (play chip, uppercase label,
-   disclosure caret) while leaving the preset list, loading path and layout unchanged).
+   disclosure caret) while leaving the preset list, loading path and layout unchanged; the
+   D59 workspace-rail slice moved `frames` and `split` out of the stage bar and the
+   `sources` opener out of `01 // SOURCE` into the top bar — the opener is now labelled
+   `routing`, the stage bar is lane/pane controls only, and the top chips stay outline
+   (only the presets CTA is a filled accent) — a layout re-homing with unchanged
+   behaviour).
 
 Acceptance checks:
 

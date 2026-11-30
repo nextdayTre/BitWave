@@ -176,6 +176,10 @@ naming the cap; it becomes the add control in the pass described below.
 
 ### Stage bar and split
 
+- D59 (shipped): the stage bar is lane selection + the per-pane hinge/`copy to…`;
+  `frames`, `split` and the routing opener moved to the top workspace rail. Split remains
+  exactly two panes and the `split` chip is `aria-disabled` in 2-D, the frames view, a free
+  frame or a single lane.
 - Lane buttons become a wrapping/scrolling group. With 8 lanes they fit in a normal row;
   with 13 they need overflow affordance.
 - Split stays exactly **two panes**. `splitPair` remains two lane IDs; creating/focusing a
