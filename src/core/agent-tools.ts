@@ -427,12 +427,12 @@ export const TOOLS: ToolDef[] = [
     name: "build_deeplink",
     title: "Build a canonical deeplink",
     description:
-      "Validate a .bitwave document (schema 1–4; older schemas are upgraded) and build its canonical schema-4 compact share fragment (#bw=). Canonical links omit savedAt, so equal state gives equal links; the dataset is dropped first and expression sources second if the payload would exceed the 2000-character budget, each reported by its own flag.",
+      "Validate a .bitwave document (schema 1–5; older schemas are upgraded) and build its canonical schema-5 compact share fragment (#bw=). Canonical links omit savedAt, so equal state gives equal links; the dataset is dropped first and expression sources second if the payload would exceed the 2000-character budget, each reported by its own flag.",
     scope: "pure",
     inputSchema: {
       type: "object",
       properties: {
-        project: { type: "object", description: "A .bitwave document (schema 1–4)." },
+        project: { type: "object", description: "A .bitwave document (schema 1–5)." },
         base: { type: "string", description: "Absolute URL without a fragment; omit to return only the fragment." },
       },
       required: ["project"],
@@ -441,7 +441,7 @@ export const TOOLS: ToolDef[] = [
     examples: [
       {
         args: { project: exampleProjectDoc(), base: "http://localhost:8000/" },
-        note: "8-bit boot document (schema 4).",
+        note: "8-bit boot document (schema 5).",
       },
     ],
     run: (args) => buildDeeplinkData(args),

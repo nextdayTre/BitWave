@@ -8141,14 +8141,14 @@ var TOOLS = [
 	{
 		name: "build_deeplink",
 		title: "Build a canonical deeplink",
-		description: "Validate a .bitwave document (schema 1–4; older schemas are upgraded) and build its canonical schema-4 compact share fragment (#bw=). Canonical links omit savedAt, so equal state gives equal links; the dataset is dropped first and expression sources second if the payload would exceed the 2000-character budget, each reported by its own flag.",
+		description: "Validate a .bitwave document (schema 1–5; older schemas are upgraded) and build its canonical schema-5 compact share fragment (#bw=). Canonical links omit savedAt, so equal state gives equal links; the dataset is dropped first and expression sources second if the payload would exceed the 2000-character budget, each reported by its own flag.",
 		scope: "pure",
 		inputSchema: {
 			type: "object",
 			properties: {
 				project: {
 					type: "object",
-					description: "A .bitwave document (schema 1–4)."
+					description: "A .bitwave document (schema 1–5)."
 				},
 				base: {
 					type: "string",
@@ -8163,7 +8163,7 @@ var TOOLS = [
 				project: exampleProjectDoc(),
 				base: "http://localhost:8000/"
 			},
-			note: "8-bit boot document (schema 4)."
+			note: "8-bit boot document (schema 5)."
 		}],
 		run: (args) => buildDeeplinkData(args)
 	}
@@ -8493,8 +8493,51 @@ var PATHS = [
 	["state", "#bitwave-state"],
 	["manifest", "agent/manifest.json"],
 	["contract", "docs/AGENT-INTERFACE.md"],
-	["onboarding", "AGENTS.md"],
-	["tools", "agent/cli.mjs · agent/mcp-server.mjs"]
+	["onboarding", "AGENTS.md · llms.txt"],
+	["tools", "agent/cli.mjs · agent/mcp-server.mjs"],
+	["chime", "BroadcastChannel('bitwave-feed')"]
+];
+var BRIDGE_GROUPS = [
+	["read", [
+		"getState",
+		"getDataset",
+		"getLog",
+		"getDeeplink",
+		"getManifest",
+		"tools",
+		"call",
+		"subscribe"
+	]],
+	["lanes", [
+		"setState",
+		"setLane",
+		"setFrame",
+		"setView",
+		"setWidth",
+		"setRegister",
+		"setBinop",
+		"setLfo"
+	]],
+	["routing", [
+		"setExpression",
+		"setSource",
+		"setRoute",
+		"setDataset",
+		"stepDataset",
+		"record",
+		"reset"
+	]],
+	["free frames", [
+		"addFreeFrame",
+		"removeFreeFrame",
+		"setFreeFrameMeta"
+	]],
+	["chime", [
+		"getChimeLink",
+		"setChimeLink",
+		"sendToChime",
+		"receiveChime"
+	]]
 ];
 /** Clipboard write with a selection fallback for `file://` / denied contexts. */
 async function copyText(text) {
@@ -8545,6 +8588,30 @@ function createAgentPanel({ root }) {
 			list.append(dt, dd);
 		}
 	}
+	function buildBridgeList() {
+		const list = root.querySelector("[data-agent-bridge]");
+		if (!list) return;
+		const api = bridge();
+		list.textContent = "";
+		for (const [label, names] of BRIDGE_GROUPS) {
+			const live = api ? names.filter((n) => typeof api[n] === "function") : names;
+			if (!live.length) continue;
+			const dt = document.createElement("dt");
+			dt.textContent = label;
+			const dd = document.createElement("dd");
+			const code = document.createElement("code");
+			code.textContent = live.join(", ");
+			dd.appendChild(code);
+			list.append(dt, dd);
+		}
+		const exprDt = document.createElement("dt");
+		exprDt.textContent = "expr fns";
+		const exprDd = document.createElement("dd");
+		const exprCode = document.createElement("code");
+		exprCode.textContent = EXPRESSION_FUNCTIONS.join(", ");
+		exprDd.appendChild(exprCode);
+		list.append(exprDt, exprDd);
+	}
 	function buildToolList() {
 		if (!toolsEl) return;
 		toolsEl.textContent = "";
@@ -8580,15 +8647,17 @@ function createAgentPanel({ root }) {
 	function promptText() {
 		const api = bridge();
 		return [
-			`BitWave agent layer (schema 1, toolset ${api ? api.version : TOOLSET_VERSION})`,
-			"Read AGENTS.md, then the normative contract docs/AGENT-INTERFACE.md.",
-			"Read state from window.bitwave.getState() or the hidden #bitwave-state node;",
-			"pure tools are read-only and changes go only through the bridge setters.",
-			`Tools: ${TOOLS.map((tool) => tool.name).join(", ")}.`,
-			"Try: window.bitwave.getState(); window.bitwave.call(\"manifest\", {});",
-			"Deeplink: window.bitwave.getDeeplink(); setters: setLane, setFrame, setView,",
-			"setWidth, setRegister, setBinop, setLfo, setDataset, setExpression, setSource,",
-			"setRoute, record, stepDataset, reset. Read the transient take with getLog()."
+			`BitWave agent layer (schema 1, toolset ${api ? api.version : TOOLSET_VERSION}, .bitwave schema 5)`,
+			"Read AGENTS.md (or llms.txt), then the normative contract docs/AGENT-INTERFACE.md.",
+			"Read state from window.bitwave.getState() or #bitwave-state; opt-in matrix readback via getDataset();",
+			"transient Record take via getLog(); pure tools are read-only and changes go only through bridge setters.",
+			`Pure tools: ${TOOLS.map((tool) => tool.name).join(", ")}.`,
+			"Try: window.bitwave.getState(); window.bitwave.call(\"manifest\", {}); window.bitwave.getDeeplink();",
+			"Lanes & routing: setState, setLane, setFrame, setView, setWidth, setRegister, setBinop, setLfo,",
+			"setDataset, stepDataset, setExpression, setSource, setRoute, record, reset.",
+			"Free Frames (F1-F16): addFreeFrame, removeFreeFrame, setFreeFrameMeta (check expressionErrors for frozen frames).",
+			"Ramanujan Chime (BroadcastChannel('bitwave-feed')): getChimeLink, setChimeLink, sendToChime, receiveChime.",
+			`Expressions: ${EXPRESSION_FUNCTIONS.join(", ")} + t, N, log.<frame>, chime.lambda/kappa/sigma/xi.`
 		].join("\n");
 	}
 	function flashCopyStatus(text) {
@@ -8617,6 +8686,7 @@ function createAgentPanel({ root }) {
 		}
 		if (versionEl) versionEl.textContent = active ? `schema ${api.schemaVersion} · bridge v${api.version}` : "instrument running without the bridge";
 		if (stateEl) stateEl.textContent = active ? stateJsonText() : "(bridge not installed)";
+		buildBridgeList();
 		for (const button of copyButtons) {
 			button.disabled = !active;
 			button.setAttribute("aria-disabled", String(!active));
@@ -17031,10 +17101,12 @@ var getPad = () => PAD;
       <dt>Tab</dt><dd>enter the strip at the last-focused nibble</dd>
       <dt>← / →</dt><dd>move between nibbles</dd>
       <dt>↑ / ↓</dt><dd>nibble value ±1, clamped 0–F</dd>
+      <dt>Scroll</dt><dd>hover any hex digit on the strip and wheel ±1 (0–F)</dd>
+      <dt>Shift+click/drag</dt><dd>select an in-place nibble band [start, end) to inspect ×2^lo and scope 03 // OPERATE locally</dd>
       <dt>Home / End</dt><dd>first / last nibble</dd>
       <dt>0–9, a–f</dt><dd>set the focused nibble to that digit</dd>
       <dt>Enter</dt><dd>hex entry: commit the whole word</dd>
-      <dt>Esc</dt><dd>cancel hex entry, a menu or a panel</dd>
+      <dt>Esc</dt><dd>clear active nibble band, or cancel hex entry, a menu or a panel</dd>
       <dt>Alt+1…8</dt><dd>select a live lane by its number (if it exists)</dd>
       <dt>Alt+S</dt><dd>split the 3-D view (turn on 3D in the top bar first)</dd>
       <dt>truth</dt><dd>the readout-row disclosure — Tab to it, then Enter or Space to expand or collapse</dd>
@@ -17047,7 +17119,7 @@ var getPad = () => PAD;
     <div class="agent-status-row" role="status" aria-live="polite">
       <span class="agent-dot" aria-hidden="true"></span>
       <span class="agent-status" data-agent-status="bridge-active">bridge active</span>
-      <span class="agent-version" data-agent-version>schema 1 · bridge v1.0.0</span>
+      <span class="agent-version" data-agent-version>schema 1 · bridge v1.7.0</span>
     </div>
 
     <p class="agent-note">State is the source of truth: read <code>window.bitwave.getState()</code>
@@ -17063,6 +17135,9 @@ var getPad = () => PAD;
 
     <h3 class="agent-heading">surface</h3>
     <dl class="agent-paths" data-agent-paths></dl>
+
+    <h3 class="agent-heading">bridge &amp; expressions</h3>
+    <dl class="agent-paths" data-agent-bridge></dl>
 
     <h3 class="agent-heading">tools</h3>
     <ul class="agent-tools" data-agent-tools></ul>

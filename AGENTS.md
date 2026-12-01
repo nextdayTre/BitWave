@@ -136,7 +136,7 @@ bitwave-v2.html#bw=<unpadded base64url(UTF-8 compact JSON array)>
 
 ```js
 window.bitwave.schemaVersion            // 1
-window.bitwave.version                  // "1.6.1"
+window.bitwave.version                  // "1.7.0"
 window.bitwave.getState()               // full UI state (§6 of the contract)
 window.bitwave.getDataset()             // loaded matrix or null (opt-in readback)
 window.bitwave.getManifest()            // manifest data
@@ -144,15 +144,20 @@ window.bitwave.tools()                  // tool definitions
 window.bitwave.call("compare_operands", { a: "8ADEFEDA85210125", b: "FFFFFFFF00000000" })
 window.bitwave.setState({ lane: 2 })    // setters never throw; lanes 1–8, live only
 window.bitwave.setLane(8)               // E_OUT_OF_RANGE unless lane 8 is live
-window.bitwave.setFrame("O")            // frame names A–P / Z1–Z8 (live lane only)
+window.bitwave.setFrame("O")            // frame names A–P / Z1–Z8 / F1–F16 (live only)
 window.bitwave.setRegister("A", "DEADBEEF")
-window.bitwave.setExpression("D", "round(1.2599210498948732 * C)") // expr source
+window.bitwave.setExpression("D", "band(C, ~C, 0, N / 8)") // expr source (incl. band())
 window.bitwave.setRoute("D", "1.z")     // or setSource("D", {kind:"frame", from:"1.z"})
 window.bitwave.setSource("D", { kind: "none" })
+window.bitwave.addFreeFrame({ label: "carrier", hex: "1818181818181818" })
+window.bitwave.setFreeFrameMeta("F1", { sourceNote: "band seed" })
+window.bitwave.removeFreeFrame("F1")
+window.bitwave.getChimeLink()           // live Ramanujan Chime channel state
+window.bitwave.setChimeLink({ rx: true, tx: false, autoWidth: true })
 window.bitwave.record(true)             // arm a transient take
 window.bitwave.getLog({ limit: 8 })     // recorded frame rows
 window.bitwave.record(false)
-window.bitwave.setLfo({ on: true })
+window.bitwave.setLfo({ on: true, mode: "clock" })
 window.bitwave.stepDataset(+1)
 window.bitwave.reset()
 window.bitwave.getDeeplink()            // absolute current URL
@@ -309,6 +314,7 @@ node agent/verify-browser.mjs
 | `docs/EXTERNAL-ROUTING.md` | shipped slice: Record/log and expression operands (schema 3, toolset 1.1.0) |
 | `docs/CONSTRAINTS.md` | constraint tiers: invariants vs product commitments vs provisional facts, with re-derivation triggers; the model → document → view rule (D50) |
 | `docs/PIPELINE-HANDOFF.md` | bridge an external pipeline (machine.py, NumPy): stage CSV + pipeline spec → schema-5 document, with a pre-flight capability report; `tools/pipeline-doc.mjs` |
+| `docs/RESEARCH-AUDIT-METALLIC-RATIOS.md` | audit note (no shipped change): an independent check of an external research note about BitWave — the half-wave-complement correction to its "golden/silver registers", the ROL4 parity theorem, and the King's Chamber mode claim; reproduction in `tools/verify-research-claims.mjs`, `tools/acoustic-probe.py`, `tools/research-figure.mjs`, fixtures `examples/metallic-*.bitwave.json`; the postable revision of the research note itself is `docs/research/metallic-ratios-note.md` (figures inline) |
 | `agent/manifest.json` | generated capability manifest (tools, selectors, errors) |
 | `agent/examples/` | generated example envelopes, one per tool |
 | `agent/README.md` | transports guide: CLI commands, MCP server, selftest, generator |
@@ -362,3 +368,4 @@ legacy appendix — this layer adds a command bridge beside it, it does not repl
 
 **Non-goals:** screenshot-driven automation, telemetry/background network calls,
 replacing the human UI, or making the agent API the only way to reach state.
+

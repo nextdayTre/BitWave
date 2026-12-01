@@ -9,6 +9,7 @@
  */
 
 import { SCHEMA_VERSION, TOOLS, TOOLSET_VERSION } from "../core/agent-tools.ts";
+import { EXPRESSION_FUNCTIONS } from "../core/expression.ts";
 
 const COPY_FEEDBACK_MS = 2400;
 
@@ -17,8 +18,17 @@ const PATHS = [
   ["state", "#bitwave-state"],
   ["manifest", "agent/manifest.json"],
   ["contract", "docs/AGENT-INTERFACE.md"],
-  ["onboarding", "AGENTS.md"],
+  ["onboarding", "AGENTS.md · llms.txt"],
   ["tools", "agent/cli.mjs · agent/mcp-server.mjs"],
+  ["chime", "BroadcastChannel('bitwave-feed')"],
+];
+
+const BRIDGE_GROUPS = [
+  ["read", ["getState", "getDataset", "getLog", "getDeeplink", "getManifest", "tools", "call", "subscribe"]],
+  ["lanes", ["setState", "setLane", "setFrame", "setView", "setWidth", "setRegister", "setBinop", "setLfo"]],
+  ["routing", ["setExpression", "setSource", "setRoute", "setDataset", "stepDataset", "record", "reset"]],
+  ["free frames", ["addFreeFrame", "removeFreeFrame", "setFreeFrameMeta"]],
+  ["chime", ["getChimeLink", "setChimeLink", "sendToChime", "receiveChime"]],
 ];
 
 /** Clipboard write with a selection fallback for `file://` / denied contexts. */
@@ -77,6 +87,31 @@ export function createAgentPanel({ root }) {
     }
   }
 
+  function buildBridgeList() {
+    const list = root.querySelector("[data-agent-bridge]");
+    if (!list) return;
+    const api = bridge();
+    list.textContent = "";
+    for (const [label, names] of BRIDGE_GROUPS) {
+      const live = api ? names.filter((n) => typeof api[n] === "function") : names;
+      if (!live.length) continue;
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      const code = document.createElement("code");
+      code.textContent = live.join(", ");
+      dd.appendChild(code);
+      list.append(dt, dd);
+    }
+    const exprDt = document.createElement("dt");
+    exprDt.textContent = "expr fns";
+    const exprDd = document.createElement("dd");
+    const exprCode = document.createElement("code");
+    exprCode.textContent = EXPRESSION_FUNCTIONS.join(", ");
+    exprDd.appendChild(exprCode);
+    list.append(exprDt, exprDd);
+  }
+
   function buildToolList() {
     if (!toolsEl) return;
     toolsEl.textContent = "";
@@ -121,15 +156,17 @@ export function createAgentPanel({ root }) {
     const api = bridge();
     const version = api ? api.version : TOOLSET_VERSION;
     return [
-      `BitWave agent layer (schema ${SCHEMA_VERSION}, toolset ${version})`,
-      "Read AGENTS.md, then the normative contract docs/AGENT-INTERFACE.md.",
-      "Read state from window.bitwave.getState() or the hidden #bitwave-state node;",
-      "pure tools are read-only and changes go only through the bridge setters.",
-      `Tools: ${TOOLS.map((tool) => tool.name).join(", ")}.`,
-      'Try: window.bitwave.getState(); window.bitwave.call("manifest", {});',
-      'Deeplink: window.bitwave.getDeeplink(); setters: setLane, setFrame, setView,',
-      "setWidth, setRegister, setBinop, setLfo, setDataset, setExpression, setSource,",
-      "setRoute, record, stepDataset, reset. Read the transient take with getLog().",
+      `BitWave agent layer (schema ${SCHEMA_VERSION}, toolset ${version}, .bitwave schema 5)`,
+      "Read AGENTS.md (or llms.txt), then the normative contract docs/AGENT-INTERFACE.md.",
+      "Read state from window.bitwave.getState() or #bitwave-state; opt-in matrix readback via getDataset();",
+      "transient Record take via getLog(); pure tools are read-only and changes go only through bridge setters.",
+      `Pure tools: ${TOOLS.map((tool) => tool.name).join(", ")}.`,
+      'Try: window.bitwave.getState(); window.bitwave.call("manifest", {}); window.bitwave.getDeeplink();',
+      "Lanes & routing: setState, setLane, setFrame, setView, setWidth, setRegister, setBinop, setLfo,",
+      "setDataset, stepDataset, setExpression, setSource, setRoute, record, reset.",
+      "Free Frames (F1-F16): addFreeFrame, removeFreeFrame, setFreeFrameMeta (check expressionErrors for frozen frames).",
+      "Ramanujan Chime (BroadcastChannel('bitwave-feed')): getChimeLink, setChimeLink, sendToChime, receiveChime.",
+      `Expressions: ${EXPRESSION_FUNCTIONS.join(", ")} + t, N, log.<frame>, chime.lambda/kappa/sigma/xi.`,
     ].join("\n");
   }
 
@@ -165,6 +202,7 @@ export function createAgentPanel({ root }) {
         : "instrument running without the bridge";
     }
     if (stateEl) stateEl.textContent = active ? stateJsonText() : "(bridge not installed)";
+    buildBridgeList();
     for (const button of copyButtons) {
       button.disabled = !active;
       button.setAttribute("aria-disabled", String(!active));

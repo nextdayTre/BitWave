@@ -8,13 +8,24 @@ BitWave: a bit register rendered as a wavetable. 1-8 lanes (default: three) of
 - Onboarding: `AGENTS.md`; manifest: `agent/manifest.json`; examples: `agent/examples/`.
 - Browser bridge: `window.bitwave`; hidden state: `#bitwave-state`;
   ready: `body[data-agent-ready='true']`; events: `bitwave:ready`, `bitwave:change`.
-- Toolset 1.6.1; `.bitwave` schema 5 (schemas 1-4 load and upgrade). Bridge additions:
+- Toolset 1.7.0; `.bitwave` schema 5 (schemas 1-4 load and upgrade). Bridge additions:
   `getDataset()` (opt-in matrix readback; `null` with no dataset),
   `setExpression(frame, text)`, `setSource(frame, source)`, `setRoute(frame, from)`,
   `record(on)`, `getLog({limit})`, `addFreeFrame(options)`, `removeFreeFrame(ref)`,
-  `setFreeFrameMeta(ref, {label, sourceNote})`; state additions:
-  `recording:{on,rows}`, `lanes[*].expressions`, `activeFree`, `freeFrames`,
-  `lanes[*].expressionErrors`, `freeFrames[*].expressionError`.
+  `setFreeFrameMeta(ref, {label, sourceNote})`, and live Ramanujan Chime link methods
+  `getChimeLink()`, `setChimeLink(patch)`, `sendToChime()`, `receiveChime(message)`;
+  state additions: `recording:{on,rows}`, `lanes[*].expressions`, `activeFree`,
+  `freeFrames`, `lanes[*].expressionErrors`, `freeFrames[*].expressionError`.
+- Ramanujan Chime link (`BroadcastChannel('bitwave-feed')`, D55): opt-in bidirectional
+  register/telemetry loop (`relatedTools: ["ramanujan-chime"]`, auto-targeting Free Frame
+  `F1`, `×2b` auto-width sync, echo-loop guard), exposing `chime.lambda`, `chime.kappa`,
+  `chime.sigma`, `chime.xi` and `clock` LFO mode to expressions alongside `rol`, `ror`,
+  `conj`, `anti`, `lerp`, `collapse`, `attract`, `cavity`, `tent`, `fold`, `band(w, s, e)`
+  / `band(base, over, s, e)` (in-place horizontal nibble banding, D61), `nib`, `tap`,
+  `tapb`, `seed`, `just`, and `t`.
+- Strip nibble-band selection (D62): transient UI-only `[start, end)` selection on the
+  bit strip (`Shift+click`/`Shift+drag`, `Esc` to clear) with perimeter glow, `×2^lo`
+  place-value readout and local-to-the-band `03 // OPERATE` (no schema/bridge change).
 - Dataset readback is opt-in: `getDataset()` returns
   `{columns, rows, index, kinds, widths}` (raw imported cells, leading zeros preserved;
   `kinds`/`widths` from the shared per-column typing) or `null`; read-only and synchronous,
@@ -33,7 +44,7 @@ BitWave: a bit register rendered as a wavetable. 1-8 lanes (default: three) of
   `activeFree` and `freeFrames` keyed by name; chains settle in one clocked tick.
 - `getState().lanes` reports exactly the live lanes, keyed by the stable lane key
   (`"1"`..`"8"`, gaps allowed, ascending numeric order); state `bridge.version` is
-  `1.6.1`.
+  `1.7.0`.
 - A failed expression keeps the frame's last settled bits (by design) and is reported,
   never silent: `freeFrames[*].expressionError` and `lanes[*].expressionErrors[<frame>]`
   are non-null with the evaluator message. Treat a non-null error as "this value is

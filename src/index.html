@@ -409,10 +409,12 @@
       <dt>Tab</dt><dd>enter the strip at the last-focused nibble</dd>
       <dt>← / →</dt><dd>move between nibbles</dd>
       <dt>↑ / ↓</dt><dd>nibble value ±1, clamped 0–F</dd>
+      <dt>Scroll</dt><dd>hover any hex digit on the strip and wheel ±1 (0–F)</dd>
+      <dt>Shift+click/drag</dt><dd>select an in-place nibble band [start, end) to inspect ×2^lo and scope 03 // OPERATE locally</dd>
       <dt>Home / End</dt><dd>first / last nibble</dd>
       <dt>0–9, a–f</dt><dd>set the focused nibble to that digit</dd>
       <dt>Enter</dt><dd>hex entry: commit the whole word</dd>
-      <dt>Esc</dt><dd>cancel hex entry, a menu or a panel</dd>
+      <dt>Esc</dt><dd>clear active nibble band, or cancel hex entry, a menu or a panel</dd>
       <dt>Alt+1…8</dt><dd>select a live lane by its number (if it exists)</dd>
       <dt>Alt+S</dt><dd>split the 3-D view (turn on 3D in the top bar first)</dd>
       <dt>truth</dt><dd>the readout-row disclosure — Tab to it, then Enter or Space to expand or collapse</dd>
@@ -425,7 +427,7 @@
     <div class="agent-status-row" role="status" aria-live="polite">
       <span class="agent-dot" aria-hidden="true"></span>
       <span class="agent-status" data-agent-status="bridge-active">bridge active</span>
-      <span class="agent-version" data-agent-version>schema 1 · bridge v1.0.0</span>
+      <span class="agent-version" data-agent-version>schema 1 · bridge v1.7.0</span>
     </div>
 
     <p class="agent-note">State is the source of truth: read <code>window.bitwave.getState()</code>
@@ -441,6 +443,9 @@
 
     <h3 class="agent-heading">surface</h3>
     <dl class="agent-paths" data-agent-paths></dl>
+
+    <h3 class="agent-heading">bridge &amp; expressions</h3>
+    <dl class="agent-paths" data-agent-bridge></dl>
 
     <h3 class="agent-heading">tools</h3>
     <ul class="agent-tools" data-agent-tools></ul>
