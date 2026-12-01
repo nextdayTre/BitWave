@@ -250,7 +250,15 @@
 </section>
 
 <section class="strip" id="strip" data-edit="A">
+  <div class="band-glow" id="bandGlow" hidden aria-hidden="true"></div>
   <div class="nibs" id="nibs"></div>
+  <div class="strip-band-bar" id="stripBandBar" hidden role="status" aria-live="polite">
+    <span class="band-chip-label" id="bandRangeText">band 0..0</span>
+    <span class="band-chip-meta" id="bandMetaText"></span>
+    <code class="band-chip-hex" id="bandHexText"></code>
+    <span class="band-chip-pop" id="bandPopText"></span>
+    <button class="band-clear" id="bandClearBtn" type="button" title="Clear active nibble band (Esc)" aria-label="Clear active nibble band">× clear</button>
+  </div>
 </section>
 
 <section class="meta" id="meta">
@@ -319,7 +327,7 @@
   </div>
 
   <div class="group" role="group" aria-label="operate">
-    <label>operate</label>
+    <label>operate<span class="band-scope-pill" id="operateBandPill" hidden></span></label>
     <span class="sub-label">presets</span>
     <button class="op" data-preset="zero" title="All zeros" aria-label="all zeros 0">0</button>
     <button class="op" data-preset="max" title="All ones (F)" aria-label="all ones F">F</button>

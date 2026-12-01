@@ -27,7 +27,9 @@
  * the environment's frame map (the three-lane app provides `A`–`F`, `Z1`–`Z3`;
  * a dynamic-lane environment provides `A`–`P`, `Z1`–`Z8`), the register width
  * `N`, or `log.<frame>` for the previous recorded snapshot. Functions: `floor`,
- * `ceil`, `round`, `abs`, `min`, `max` (round is half away from zero).
+ * `ceil`, `round`, `abs`, `min`, `max` (round is half away from zero), plus the
+ * register primitives `rol`, `ror`, `conj`, `anti`, `lerp`, `collapse`, `attract`,
+ * `cavity`, `tent`, `fold`, `nib`, `tap`, `tapb`, `band`, `seed`, `just`.
  *
  * Errors are typed (`ExpressionError.code`) and never leak stacks. Limits bound
  * the source, AST depth, numeric size and shift counts so a bad patch cannot hang
@@ -496,6 +498,7 @@ export const EXPRESSION_FUNCTIONS = [
   "cavity",
   "tent",
   "fold",
+  "band",
   "nib",
   "tap",
   "tapb",
@@ -731,6 +734,35 @@ function callFunction(name: string, args: Rational[], env: ExpressionEnv): Ratio
       if (dist > threshold) nibs[j] = 15 - nibs[j];
     }
     return rational(nibblesToWord(nibs), 1n);
+  }
+  if (name === "band") {
+    if (args.length !== 3 && args.length !== 4) {
+      fail(
+        "E_EXPR_SYNTAX",
+        "band() takes three or four arguments: band(word, start, end) or band(base, over, start, end)",
+      );
+    }
+    const count = nibbleCountOf(env, "band");
+    const isMerge = args.length === 4;
+    const base = isMerge ? wordOf(args[0], env, "band") : 0n;
+    const over = wordOf(args[isMerge ? 1 : 0], env, "band");
+    const start = intOf(args[isMerge ? 2 : 1], "band start");
+    const end = intOf(args[isMerge ? 3 : 2], "band end");
+    const limit = BigInt(count);
+    if (start < 0n || end > limit || start > end) {
+      fail(
+        "E_EXPR_DOMAIN",
+        `band() needs 0 <= start <= end <= ${count} nibbles`,
+        "indices are MSB-first nibble positions; use N / 4 for the whole word",
+      );
+    }
+    if (start === end) return rational(base, 1n);
+    const hiBits = (limit - start) * 4n;
+    const loBits = (limit - end) * 4n;
+    const spanMask = ((1n << (hiBits - loBits)) - 1n) << loBits;
+    const fullMask = (1n << BigInt(env.width)) - 1n;
+    const out = (base & (fullMask ^ spanMask)) | (over & spanMask);
+    return rational(out, 1n);
   }
   if (name === "nib" || name === "tap" || name === "tapb") {
     if (args.length !== 2) fail("E_EXPR_SYNTAX", `${name}() takes two arguments: ${name}(word, index)`);

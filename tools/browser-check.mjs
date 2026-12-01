@@ -2404,7 +2404,7 @@ try {
       focused: document.activeElement.getAttribute('role')
     })`));
     assert(menu.open && menu.expanded === 'true', 'presets menu did not open');
-    assert(menu.count === 17, `expected 17 presets, found ${menu.count}`);
+    assert(menu.count === 18, `expected 18 presets, found ${menu.count}`);
     assert(menu.focused === 'menuitem', `focus not in presets menu: ${menu.focused}`);
 
     await keydown('Escape');
@@ -2483,7 +2483,7 @@ try {
       `just-seed-multitudes expr error`,
     );
 
-    return '17 presets · focus-in/Esc · Carry Chain / Takagi F4 / Rule 90 / Chime Twins / Seed Ladder / Just Multitudes verified';
+    return '18 presets · focus-in/Esc · Carry Chain / Takagi F4 / Rule 90 / Chime Twins / Seed Ladder / Just Multitudes / Complement Pair verified';
   });
 
   await runCheck('f5 · demo dataset loads eight rows and binds the board', async () => {

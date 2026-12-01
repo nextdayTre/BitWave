@@ -103,7 +103,7 @@ primary    := number | name | name '(' args ')' | '(' expression ')'
 
 - `number`: decimal integer, decimal fraction, or `0x` hex.
 - `name`: global frames `A`–`F`, `Z1`–`Z3`; width `N`; previous log `log.<frame>`.
-- functions: `floor`, `ceil`, `round` (half away from zero), `abs`, `min`, `max`.
+- functions: `floor`, `ceil`, `round` (half away from zero), `abs`, `min`, `max`; register primitives `rol`, `ror`, `conj`, `anti`, `lerp`, `collapse`, `attract`, `cavity`, `tent`, `fold`, `nib`, `tap`, `tapb`, `band(word, start, end)` / `band(base, over, start, end)` (MSB-first in-place nibble span isolate/merge with `0 <= start <= end <= N / 4`; `over` evaluates at width `N` before slicing into `[start, end)`), `seed`, `just`.
 - operators: arithmetic, `%` (BigInt remainder), bitwise `& | ^ ~`, shifts `<< >>`.
 - no variables, assignments, conditionals, loops or function definitions; no `eval`.
 

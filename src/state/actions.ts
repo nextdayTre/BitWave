@@ -9,11 +9,15 @@
 
 import {
   TABLES,
+  type NibbleBand,
   type TableName,
+  applyOpToBand,
+  applyTableToBand,
   byteSwap,
   clampNib,
   fold,
   invert,
+  normalizeBand,
   rotateLeft,
   rotateRight,
   shiftLeft,
@@ -57,13 +61,30 @@ const UNARY: Record<UnaryOp, (bits: Uint8Array, n: number, amount: number) => Ui
   bswap: (bits, n) => byteSwap(bits, n),
 };
 
-/** Applies a unary op to a register's truth bits (target resync is the caller's). */
-export function applyUnary(reg: Reg, op: UnaryOp, amount = 0): void {
+/**
+ * Applies a unary op to a register's truth bits (target resync is the caller's).
+ * When `band` is supplied, the op runs strictly locally inside `[start, end)`
+ * so locked bits outside the band never bleed in or change.
+ */
+export function applyUnary(reg: Reg, op: UnaryOp, amount = 0, band?: NibbleBand | null): void {
+  const norm = normalizeBand(band, S.N);
+  if (norm) {
+    reg.bits = applyOpToBand(reg.bits, S.N, norm, (slice, bandN) => UNARY[op](slice, bandN, amount));
+    return;
+  }
   reg.bits = UNARY[op](reg.bits, S.N, amount);
 }
 
-/** Loads a wavetable preset into a register's truth bits. */
-export function applyPreset(reg: Reg, name: TableName): void {
+/**
+ * Loads a wavetable preset into a register's truth bits.
+ * When `band` is supplied, stamps one full cycle locally inside `[start, end)`.
+ */
+export function applyPreset(reg: Reg, name: TableName, band?: NibbleBand | null): void {
+  const norm = normalizeBand(band, S.N);
+  if (norm) {
+    reg.bits = applyTableToBand(reg.bits, S.N, norm, name);
+    return;
+  }
   const n = S.N >> 2;
   const values = new Array<number>(n);
   for (let j = 0; j < n; j++) values[j] = TABLES[name](n, j);

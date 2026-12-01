@@ -6,6 +6,7 @@ import {
   activeEditable,
   activeFrameLabel,
   activeReg,
+  clearBand,
   curFreeFrame,
   curLane,
   editKey,
@@ -22,6 +23,7 @@ import {
   nibCount,
   nibValue,
   regOf,
+  setBand,
   setNibAt,
   syncTarget,
 } from "./state/instrument.ts";
@@ -88,7 +90,7 @@ import { applyProject, captureProject, rememberUnknownFields } from "./state/pro
 import { evalSpline } from "./core/spline.ts";
 import { frameRefFromName } from "./core/agent-defaults.ts";
 import { G, canvasEl as canvas, draw, fitCanvas, getPad, shortCol } from "./render/canvas.js";
-import { focusNibble, nibsEl, patchNibble, renderStrip, syncHoverClasses } from "./render/strip.js";
+import { bandClearBtnEl, focusNibble, nibsEl, patchNibble, renderStrip, syncBandOverlay, syncHoverClasses } from "./render/strip.js";
 import { toHexOf, updateReadouts } from "./render/readouts.js";
 
 (() => {
@@ -186,6 +188,7 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
       }
 
       S.N = newN;
+      clearBand();
 
       for (const k of liveLaneKeys()) {
         const sl = S.lanes[k];
@@ -385,9 +388,57 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
     }
   });
 
+  /* In-place nibble band selection: Shift+click two nibbles (or Shift+drag)
+     frames [start, end) with a perimeter glow and scopes 03 // OPERATE locally
+     without touching plain bit-flip or hover+wheel editing. */
+  let bandDragging = false;
+  let suppressBandClick = false;
+
+  function clearStripBand() {
+    if (!S.band && S.bandAnchor === null) return;
+    clearBand();
+    syncBandOverlay();
+  }
+
+  if (bandClearBtnEl) {
+    bandClearBtnEl.addEventListener("click", () => clearStripBand());
+  }
+
+  nibsEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !e.shiftKey) return;
+    const nib = e.target.closest(".nib");
+    if (!nib) return;
+    const j = Number(nib.dataset.j);
+    if (!Number.isInteger(j)) return;
+
+    e.preventDefault();
+    suppressBandClick = true;
+
+    if (S.bandAnchor === null) {
+      S.bandAnchor = j;
+      setBand(j, j);
+    } else if (S.band && S.band.start === j && S.band.end === j + 1 && S.bandAnchor === j) {
+      clearBand();
+      bandDragging = false;
+      syncBandOverlay();
+      return;
+    } else {
+      setBand(S.bandAnchor, j);
+    }
+    bandDragging = true;
+    syncBandOverlay();
+  });
+
+  window.addEventListener("pointerup", () => { bandDragging = false; });
+  window.addEventListener("pointercancel", () => { bandDragging = false; });
+
   /* bit strip: click a bit to flip it, click the nibble body to focus its
      spinbutton (which also keeps focus out of <body> — DESIGN §10.33). */
   nibsEl.addEventListener("click", (e) => {
+    if (suppressBandClick || e.shiftKey) {
+      suppressBandClick = false;
+      return;
+    }
     const nib = e.target.closest(".nib");
     const bit = e.target.closest(".bit");
     if (!bit) {
@@ -474,9 +525,13 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
   }, { passive: false });
 
   nibsEl.addEventListener("pointerover", (e) => {
-    if (!activeEditable()) return;
     const nib = e.target.closest(".nib");
     const j = nib ? Number(nib.dataset.j) : -1;
+    if (bandDragging && S.bandAnchor !== null && j >= 0) {
+      setBand(S.bandAnchor, j);
+      syncBandOverlay();
+    }
+    if (!activeEditable()) return;
     const hotKey = isFreeFocused() ? "a" : focusKey();
     if (j !== S.hoverJ || S.hoverReg !== hotKey) {
       S.hoverJ = j;
@@ -1186,6 +1241,7 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
     selectLane,
     setSplitMode,
     copyMenu,
+    clearStripBand,
     onDropError: (name) => setSourceStatus(`could not read ${name}`, true),
     S,
     DEMO,
@@ -1277,7 +1333,10 @@ import { toHexOf, updateReadouts } from "./render/readouts.js";
   function applyLoadedProject(raw, name, { quiet = false } = {}) {
     rememberUnknownFields(raw);
     let result;
-    store.patch(() => { result = applyProject(raw); });
+    store.patch(() => {
+      clearBand();
+      result = applyProject(raw);
+    });
     if (!result || !result.ok) {
       setSourceStatus(`could not open ${name}: ${result ? result.message : "invalid document"}`, true);
       return false;

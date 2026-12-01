@@ -216,3 +216,40 @@ test("pipeline: deterministic hex output", () => {
   assert.equal(encode(one), encode(two));
 });
 
+test("band() isolates (3-arg) and merges (4-arg) an MSB-first nibble span in place", () => {
+  const frames = { A: 0x8ADEn, B: 0x1234n }; // A nibbles: 8, A, D, E; B nibbles: 1, 2, 3, 4
+
+  // 3-arg: in-place isolate (zeros outside [start, end), physical nibble positions kept)
+  assert.equal(ev("band(A, 0, 4)", env(frames, 16)), 0x8ADE);
+  assert.equal(ev("band(A, 2, 4)", env(frames, 16)), 0x00DE);
+  assert.equal(ev("band(A, 0, 2)", env(frames, 16)), 0x8A00);
+  assert.equal(ev("band(A, 1, 3)", env(frames, 16)), 0x0AD0);
+  assert.equal(ev("band(A, 3, 4)", env(frames, 16)), 0x000E);
+  assert.equal(ev("band(A, 0, N / 4)", env(frames, 16)), 0x8ADE, "the whole span is the identity");
+  assert.equal(ev("band(A, 0, 0)", env(frames, 16)), 0x0000, "empty span at 0 returns 0");
+  assert.equal(ev("band(A, 2, 2)", env(frames, 16)), 0x0000, "empty interior span returns 0");
+  assert.equal(ev("band(A, 4, 4)", env(frames, 16)), 0x0000, "empty span at N/4 returns 0");
+
+  // 4-arg: in-place merge (base outside [start, end), over inside [start, end))
+  assert.equal(ev("band(A, B, 1, 3)", env(frames, 16)), 0x823E);
+  assert.equal(ev("band(A, B, 0, 0)", env(frames, 16)), 0x8ADE, "sweep endpoint 0 is pure base");
+  assert.equal(ev("band(A, B, 0, 4)", env(frames, 16)), 0x1234, "sweep endpoint N/4 is pure over");
+  assert.equal(ev("band(A, ~A, 1, 3)", env(frames, 16)), 0x852E, "selective invert has zero padding bleed");
+  assert.equal(
+    ev("band(0, A, 1, 3)", env(frames, 16)),
+    ev("band(A, 1, 3)", env(frames, 16)),
+    "3-arg isolate equals 4-arg merge over 0",
+  );
+  // 3-band ShaperBox partition: Low [0,1) from A, Mid [1,3) from B, High [3,4) from ~A
+  assert.equal(ev("band(band(~A, B, 1, 3), A, 0, 1)", env(frames, 16)), 0x8231);
+
+  // Domain, type and arity errors
+  assert.equal(codeOf(() => rawEval("band(A, 3, 1)", env(frames, 16))), "E_EXPR_DOMAIN");
+  assert.equal(codeOf(() => rawEval("band(A, 0, 5)", env(frames, 16))), "E_EXPR_DOMAIN");
+  assert.equal(codeOf(() => rawEval("band(A, -1, 2)", env(frames, 16))), "E_EXPR_DOMAIN");
+  assert.equal(codeOf(() => rawEval("band(A, B, 3, 2)", env(frames, 16))), "E_EXPR_DOMAIN");
+  assert.equal(codeOf(() => rawEval("band(A, 0.5, 2)", env(frames, 16))), "E_EXPR_TYPE");
+  assert.equal(codeOf(() => rawEval("band(A, 0)", env(frames, 16))), "E_EXPR_SYNTAX");
+  assert.equal(codeOf(() => rawEval("band(A, B, 0, 1, 2)", env(frames, 16))), "E_EXPR_SYNTAX");
+});
+

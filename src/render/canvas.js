@@ -22,7 +22,7 @@ import {
   nibWeightPow,
   regOf,
 } from "../state/instrument.ts";
-import { nibsEl, renderStrip, stripEl } from "./strip.js";
+import { nibsEl, renderStrip, stripEl, syncBandOverlay } from "./strip.js";
 
   const canvas = document.getElementById("wave");
   const ctx = canvas.getContext("2d");
@@ -442,7 +442,10 @@ import { nibsEl, renderStrip, stripEl } from "./strip.js";
     G.nibW = nibW;
     G.nibGap = nibGap;
     const gapPx = nibGap.toFixed(2) + "px";
-    if (nibsEl.style.gap !== gapPx) nibsEl.style.gap = gapPx;
+    if (nibsEl.style.gap !== gapPx) {
+      nibsEl.style.gap = gapPx;
+      if (S.band) syncBandOverlay();
+    }
 
     /* Below ~46px per nibble the four bit glyphs stop being legible,
        so drop to a hex-only strip rather than overlapping digits.
@@ -452,6 +455,8 @@ import { nibsEl, renderStrip, stripEl } from "./strip.js";
       S.compact = compact;
       stripEl.classList.toggle("compact", compact);
       renderStrip();
+    } else if (S.band) {
+      syncBandOverlay();
     }
 
     const yOf = (v) => y1 - (v / 15) * ph;

@@ -13,6 +13,7 @@
 
 import {
   S,
+  activeBand,
   activeEditable,
   activeFrameLabel,
   activeReg,
@@ -23,10 +24,19 @@ import {
   nibValue,
   nibWeightPow,
 } from "../state/instrument.ts";
+import { summarizeBand } from "../core/ops.ts";
 import { isFocusDriven } from "../state/bindings.ts";
 
   const stripEl = document.getElementById("strip");
   const nibsEl = document.getElementById("nibs");
+  const bandGlowEl = document.getElementById("bandGlow");
+  const stripBandBarEl = document.getElementById("stripBandBar");
+  const bandRangeTextEl = document.getElementById("bandRangeText");
+  const bandMetaTextEl = document.getElementById("bandMetaText");
+  const bandHexTextEl = document.getElementById("bandHexText");
+  const bandPopTextEl = document.getElementById("bandPopText");
+  const bandClearBtnEl = document.getElementById("bandClearBtn");
+  const operateBandPillEl = document.getElementById("operateBandPill");
 
   /* Roving tabindex: the last-focused nibble survives every re-render and is
      where Tab enters the strip. Clamped when the register width changes. */
@@ -83,7 +93,7 @@ import { isFocusDriven } from "../state/bindings.ts";
         html += `<i class="${cls}" data-b="${b}">${r.bits[b]}</i>`;
       }
       html += `</div>`;
-      html += `<div class="hex" title="scroll to adjust this nibble">${v.toString(16).toUpperCase()}</div>`;
+      html += `<div class="hex" title="scroll to adjust nibble · Shift+click/drag to select band">${v.toString(16).toUpperCase()}</div>`;
       html += `<div class="dec">${v}</div>`;
 
       /* At 256-bit density a weight under every column would collide, so
@@ -109,6 +119,7 @@ import { isFocusDriven } from "../state/bindings.ts";
       `${label} register${readonly ? ", read-only" : ""}`
     );
     syncHoverClasses();
+    syncBandOverlay();
   }
 
   function patchNibble(j) {
@@ -135,6 +146,7 @@ import { isFocusDriven } from "../state/bindings.ts";
       el.setAttribute("aria-valuenow", String(v));
       el.setAttribute("aria-valuetext", nibAriaText(j, v, n));
     }
+    if (S.band) syncBandOverlay();
   }
 
   /**
@@ -163,11 +175,69 @@ import { isFocusDriven } from "../state/bindings.ts";
     }
   }
 
+  /**
+   * Sync the active nibble band's perimeter glow, `.in-band` classes and
+   * local place-value readout (`hex × 2^lo · pop`). Safe to call on render,
+   * fast nibble patches and viewport resizes with zero layout shift on `.nib`.
+   */
+  function syncBandOverlay() {
+    const band = activeBand();
+    const kids = nibsEl.children;
+    for (let j = 0; j < kids.length; j++) {
+      kids[j].classList.toggle("in-band", !!band && j >= band.start && j < band.end);
+    }
+
+    const r = activeReg();
+    const summary = band ? summarizeBand(r.bits, S.N, band) : null;
+    stripEl.classList.toggle("has-band", !!summary);
+
+    if (!summary) {
+      if (bandGlowEl) bandGlowEl.hidden = true;
+      if (stripBandBarEl) stripBandBarEl.hidden = true;
+      if (operateBandPillEl) operateBandPillEl.hidden = true;
+      return;
+    }
+
+    const first = kids[summary.start];
+    const last = kids[summary.end - 1];
+    if (bandGlowEl && first && last) {
+      const sr = stripEl.getBoundingClientRect();
+      const fr = first.getBoundingClientRect();
+      const lr = last.getBoundingClientRect();
+      const left = fr.left - sr.left + stripEl.scrollLeft - 2;
+      const right = lr.right - sr.left + stripEl.scrollLeft + 2;
+      const top = fr.top - sr.top + stripEl.scrollTop - 1;
+      const height = fr.height + 2;
+      bandGlowEl.style.left = `${left.toFixed(2)}px`;
+      bandGlowEl.style.top = `${top.toFixed(2)}px`;
+      bandGlowEl.style.width = `${Math.max(0, right - left).toFixed(2)}px`;
+      bandGlowEl.style.height = `${height.toFixed(2)}px`;
+      bandGlowEl.hidden = false;
+    }
+
+    const label = activeFrameLabel();
+    const scaleText = summary.lo === 0 ? "×2^0" : `×2^${summary.lo}`;
+    if (bandRangeTextEl) bandRangeTextEl.textContent = `band ${summary.start}..${summary.end}`;
+    if (bandMetaTextEl) bandMetaTextEl.textContent = `${summary.bitWidth}b · ${scaleText}`;
+    if (bandHexTextEl) {
+      bandHexTextEl.textContent = summary.hex;
+      bandHexTextEl.title = `band(${label}, ${summary.start}, ${summary.end}) · 0x${summary.hex} ${scaleText}`;
+    }
+    if (bandPopTextEl) bandPopTextEl.textContent = `pop ${summary.pop}/${summary.bitWidth}`;
+    if (stripBandBarEl) stripBandBarEl.hidden = false;
+    if (operateBandPillEl) {
+      operateBandPillEl.textContent = `band ${summary.start}..${summary.end}`;
+      operateBandPillEl.hidden = false;
+    }
+  }
+
 export {
   stripEl,
   nibsEl,
+  bandClearBtnEl,
   renderStrip,
   patchNibble,
   focusNibble,
   syncHoverClasses,
+  syncBandOverlay,
 };

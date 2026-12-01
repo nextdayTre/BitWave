@@ -38,8 +38,10 @@ expression primitives (`rol`, `ror`, `conj`, `anti`, `lerp`, `collapse`, `attrac
 AST-aware topological evaluation, the `clock` LFO mode, and four Chime / Seed Calculus
 presets (see [`docs/BITWAVE-SEED-CALCULUS.md`](docs/BITWAVE-SEED-CALCULUS.md)). Two
 author-invited creative patches — **Vector Wavetable Orbit** (bilinear four-corner morph)
-and **Bit-Reversal Prism** (FFT bit-order mirror) — extend the catalog to 17 (D58). The
-D59 workspace rail moves `frames`, `routing` (the renamed routing-table opener) and
+and **Bit-Reversal Prism** (FFT bit-order mirror) — extend the catalog to 17 (D58), and
+the author's **Complement Pair** (the max-octane `18`s sine, its live complement and their
+difference) extends it to 18 (D60).
+The D59 workspace rail moves `frames`, `routing` (the renamed routing-table opener) and
 `split` into the top bar; the stage bar keeps lane selection and per-pane controls.
 
 ## Quick start
@@ -299,6 +301,8 @@ node agent/verify-browser.mjs
 | `docs/AGENT-SCREENSHOTS.md` | reproducible states + headless Chrome recipes |
 | `docs/BITWAVE-ECOSYSTEM-MAP.md` | sibling tools and what a handoff would carry |
 | `docs/BITWAVE-SEED-CALCULUS.md` | companion math note (mirrors Chime's `VESSEL-CALCULUS.md`): Base-16 (Y) × 4-bit (X) dual radix, $V \to R$ collapse, dual 4-rung derivative ladders ($\mathbb{Z}_4$ phase + $\Delta_x/\Delta_t/\Delta_W$ Natural Fold) |
+| `docs/BREATH-AND-SUPERPOSITION.md` | working note (conjecture, no shipped change): the wavetable-breath conjecture in the author's words, the verified arithmetic behind it (18/E7 → three outputs, Nyquist degeneracy, the eight-state breath, the ratchet to DC), and the open superposition/partner seed — correlated view vs independent pair, and which "invert" |
+| `docs/BREATH-AS-CONSTANTS.md` | reference (author note, no shipped change): the breath and its spectra stated as constants — the five-operator pair, the eight-state byte family, the ratchet, the harmonic family's sign-plane gap coefficient — with an offline post-processing recipe at any interval, and additive-synthesis-to-audio recorded as deferred so the GUI is not bloated |
 | `docs/DYNAMIC-LANES.md` | design note (shipped): lane-count ceiling (13/8), the live 1–8 lane set, `+`/dup/del, compact share budget; D43–D46 |
 | `docs/ROUTING-IO-MODEL.md` | design note (exploration): lanes as computation vs housing, sends/fan-out, reference operands vs a frame/operator port graph, expressor sidechain I/O, cost/measurement plan |
 | `docs/DATASET-LIFECYCLE.md` | design note (exploration, revised): dataset readback/export + formal tools, step timeline/playback, provenance/citation and reproducibility, agent sorting-process workflow; function-frame/global-identity model deferred |

@@ -19,6 +19,7 @@
  */
 
 import { OPSYM, computeZInto, isArith as isArithOp } from "../core/derive.ts";
+import { normalizeBand, type NibbleBand } from "../core/ops.ts";
 import {
   SIZES as CORE_SIZES,
   type RegisterSize,
@@ -252,6 +253,14 @@ export interface Instrument {
   drag: number;
   hoverReg: EditKey | null;
   hoverJ: number;
+  /**
+   * Transient in-place nibble band `[start, end)` selected on the bit strip
+   * (Shift+click / Shift+drag). Never persisted in `.bitwave`, share links or
+   * agent state; scopes `03 // OPERATE` locally to the band and drives the
+   * strip's perimeter glow and place-value readout.
+   */
+  band: NibbleBand | null;
+  bandAnchor: number | null;
   readonly A: Reg;
   readonly B: Reg;
   readonly Z: Reg;
@@ -346,6 +355,8 @@ export const S: Instrument = {
   drag: -1,
   hoverReg: null,
   hoverJ: -1,
+  band: null,
+  bandAnchor: null,
   get A(): Reg { return this.lanes[this.laneKey].A; },
   get B(): Reg { return this.lanes[this.laneKey].B; },
   get Z(): Reg { return this.lanes[this.laneKey].Z; },
@@ -423,6 +434,25 @@ export function syncTarget(r: Reg, instant = false): void {
 }
 
 export const isArith = (sl: LaneState = curLane()): boolean => isArithOp(sl.binop);
+
+/** Validated transient strip band `[start, end)` for the current width, or `null`. */
+export const activeBand = (): NibbleBand | null => normalizeBand(S.band, S.N);
+
+/** Set the transient strip band from inclusive endpoints `a` and `b` (order-independent). */
+export function setBand(a: number, b: number): NibbleBand | null {
+  const max = nibCount();
+  const lo = Math.max(0, Math.min(max - 1, Math.min(Math.trunc(a), Math.trunc(b))));
+  const hi = Math.max(0, Math.min(max - 1, Math.max(Math.trunc(a), Math.trunc(b)))) + 1;
+  const next = normalizeBand({ start: lo, end: hi }, S.N);
+  S.band = next;
+  return next;
+}
+
+/** Clear the transient strip band and anchor. */
+export function clearBand(): void {
+  S.band = null;
+  S.bandAnchor = null;
+}
 
 export const regToBig = (r: Reg): bigint => coreRegToBig(r.bits, S.N);
 export const bigToReg = (v: bigint, r: Reg): void => coreBigToReg(v, r.bits, S.N);

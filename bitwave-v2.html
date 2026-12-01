@@ -245,6 +245,167 @@ function carryOrBorrow(aBits, bBits, N, op) {
 	const b = regToBig$1(bBits, N);
 	return op === "add" ? a + b >= 1n << BigInt(N) : a < b;
 }
+// src/core/ops.ts
+/**
+* Unary operations and wavetable presets.
+*
+* Every function returns a NEW bit array and never mutates its input, so the
+* app can snapshot before applying an op (and a future undo stack is trivial).
+* Faithful port of the ops in index.html, with N explicit.
+*/
+var clampNib = (v) => Math.max(0, Math.min(15, Math.round(v)));
+/** ROL — phase shift. Bit b moves to b+k, wrapping. */
+function rotateLeft(bits, N, k) {
+	const shift = (k % N + N) % N;
+	const out = new Uint8Array(N);
+	for (let b = 0; b < N; b++) out[(b + shift) % N] = bits[b];
+	return out;
+}
+function rotateRight(bits, N, k) {
+	const shift = (k % N + N) % N;
+	const out = new Uint8Array(N);
+	for (let b = 0; b < N; b++) out[(b - shift + N) % N] = bits[b];
+	return out;
+}
+/** SHL — bits past the MSB are discarded, not folded. */
+function shiftLeft(bits, N, k) {
+	const out = new Uint8Array(N);
+	for (let b = 0; b + k < N; b++) out[b + k] = bits[b];
+	return out;
+}
+function shiftRight(bits, N, k) {
+	const out = new Uint8Array(N);
+	for (let b = N - 1; b - k >= 0; b--) out[b - k] = bits[b];
+	return out;
+}
+/** NOT — polarity inversion, the vertical flip. */
+function invert(bits, N) {
+	const out = new Uint8Array(N);
+	for (let b = 0; b < N; b++) out[b] = bits[b] ^ 1;
+	return out;
+}
+/** XOR against a rising nibble ramp — the wavefolder. */
+function fold(bits, N) {
+	const out = bits.slice();
+	const n = nibCount$1(N);
+	for (let j = 0; j < n; j++) setNibAt$1(out, N, j, nibAt$1(out, N, j) ^ j & 15);
+	return out;
+}
+/**
+* BSWAP — reverse byte (nibble-pair) order; bit order inside a byte is kept.
+* A no-op at 8 bits: one byte has no byte order. When invoked on an odd-nibble
+* local band, whole bytes reverse and the trailing unpaired nibble stays put.
+*/
+function byteSwap(bits, N) {
+	const n = nibCount$1(N);
+	const bytes = n >> 1;
+	if (bytes < 2) return bits.slice();
+	const cur = new Array(n);
+	for (let j = 0; j < n; j++) cur[j] = nibAt$1(bits, N, j);
+	const out = new Uint8Array(N);
+	for (let j = 0; j < n; j++) {
+		const byteIdx = j >> 1;
+		if (byteIdx >= bytes) {
+			setNibAt$1(out, N, j, cur[j]);
+			continue;
+		}
+		const inByte = j & 1;
+		setNibAt$1(out, N, (bytes - 1 - byteIdx) * 2 + inByte, cur[j]);
+	}
+	return out;
+}
+/** Validate and normalize an MSB-first nibble band `[start, end)` against width `N`. */
+function normalizeBand(band, N) {
+	if (!band) return null;
+	const max = nibCount$1(N);
+	const start = Math.trunc(band.start);
+	const end = Math.trunc(band.end);
+	if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+	if (start < 0 || end > max || start >= end) return null;
+	return {
+		start,
+		end
+	};
+}
+/** Convert an MSB-first nibble band `[start, end)` into contiguous LSB-first bit bounds. */
+function bandBounds(band, N) {
+	const norm = normalizeBand(band, N);
+	if (!norm) return null;
+	const max = nibCount$1(N);
+	const nibs = norm.end - norm.start;
+	const lo = (max - norm.end) * 4;
+	const hi = (max - norm.start) * 4;
+	return {
+		start: norm.start,
+		end: norm.end,
+		nibs,
+		lo,
+		hi,
+		bitWidth: hi - lo
+	};
+}
+/**
+* Apply any width-agnostic bit-slice unary op strictly inside `[start, end)`,
+* leaving all bits outside the band untouched.
+*/
+function applyOpToBand(bits, N, band, op) {
+	const b = bandBounds(band, N);
+	if (!b) return bits.slice();
+	const next = op(bits.slice(b.lo, b.hi), b.bitWidth);
+	const out = bits.slice();
+	out.set(next, b.lo);
+	return out;
+}
+/**
+* Stamp one full cycle of a wavetable preset locally into `[start, end)`,
+* leaving every nibble outside the band untouched.
+*/
+function applyTableToBand(bits, N, band, name) {
+	const b = bandBounds(band, N);
+	if (!b) return bits.slice();
+	const out = bits.slice();
+	const fn = TABLES[name];
+	for (let k = 0; k < b.nibs; k++) setNibAt$1(out, N, b.start + k, fn(b.nibs, k));
+	return out;
+}
+/**
+* Summarize a contiguous band's local hex, popcount and exact power-of-2
+* place-value offset (`value = parseInt(hex, 16) * 2^lo`).
+*/
+function summarizeBand(bits, N, band) {
+	const b = bandBounds(band, N);
+	if (!b) return null;
+	let hex = "";
+	for (let j = b.start; j < b.end; j++) hex += nibAt$1(bits, N, j).toString(16).toUpperCase();
+	let pop = 0;
+	for (let i = b.lo; i < b.hi; i++) pop += bits[i];
+	return {
+		...b,
+		hex,
+		pop
+	};
+}
+/** Wavetable presets, identical to the formulas in index.html. */
+var TABLES = {
+	zero: () => 0,
+	max: () => 15,
+	sine: (n, j) => clampNib(7.5 + 7.5 * Math.sin(2 * Math.PI * j / n)),
+	cosine: (n, j) => clampNib(7.5 + 7.5 * Math.cos(2 * Math.PI * j / n)),
+	triangle: (n, j) => {
+		const t = n === 1 ? 0 : j / (n - 1);
+		return clampNib(15 * (1 - Math.abs(2 * t - 1)));
+	},
+	sawDown: (n, j) => clampNib(15 * (1 - j / Math.max(1, n - 1))),
+	sawUp: (n, j) => clampNib(15 * (j / Math.max(1, n - 1))),
+	square: (n, j) => j < n / 2 ? 15 : 0
+};
+function tableValues(name, N) {
+	const n = nibCount$1(N);
+	const fn = TABLES[name];
+	const out = new Array(n);
+	for (let j = 0; j < n; j++) out[j] = fn(n, j);
+	return out;
+}
 function checkIndex(index) {
 	if (!Number.isInteger(index) || index < 0 || index >= 13) throw new RangeError(`lane index must be an integer in [0, 12]; got ${String(index)}`);
 }
@@ -539,6 +700,8 @@ var S = {
 	drag: -1,
 	hoverReg: null,
 	hoverJ: -1,
+	band: null,
+	bandAnchor: null,
 	get A() {
 		return this.lanes[this.laneKey].A;
 	},
@@ -615,92 +778,24 @@ function syncTarget(r, instant = false) {
 	if (instant) r.anim = r.target.slice();
 }
 var isArith = (sl = curLane()) => isArith$1(sl.binop);
+/** Validated transient strip band `[start, end)` for the current width, or `null`. */
+var activeBand = () => normalizeBand(S.band, S.N);
+/** Set the transient strip band from inclusive endpoints `a` and `b` (order-independent). */
+function setBand(a, b) {
+	const max = nibCount();
+	const next = normalizeBand({
+		start: Math.max(0, Math.min(max - 1, Math.min(Math.trunc(a), Math.trunc(b)))),
+		end: Math.max(0, Math.min(max - 1, Math.max(Math.trunc(a), Math.trunc(b)))) + 1
+	}, S.N);
+	S.band = next;
+	return next;
+}
+/** Clear the transient strip band and anchor. */
+function clearBand() {
+	S.band = null;
+	S.bandAnchor = null;
+}
 var regToBig = (r) => regToBig$1(r.bits, S.N);
-// src/core/ops.ts
-/**
-* Unary operations and wavetable presets.
-*
-* Every function returns a NEW bit array and never mutates its input, so the
-* app can snapshot before applying an op (and a future undo stack is trivial).
-* Faithful port of the ops in index.html, with N explicit.
-*/
-var clampNib = (v) => Math.max(0, Math.min(15, Math.round(v)));
-/** ROL — phase shift. Bit b moves to b+k, wrapping. */
-function rotateLeft(bits, N, k) {
-	const shift = (k % N + N) % N;
-	const out = new Uint8Array(N);
-	for (let b = 0; b < N; b++) out[(b + shift) % N] = bits[b];
-	return out;
-}
-function rotateRight(bits, N, k) {
-	const shift = (k % N + N) % N;
-	const out = new Uint8Array(N);
-	for (let b = 0; b < N; b++) out[(b - shift + N) % N] = bits[b];
-	return out;
-}
-/** SHL — bits past the MSB are discarded, not folded. */
-function shiftLeft(bits, N, k) {
-	const out = new Uint8Array(N);
-	for (let b = 0; b + k < N; b++) out[b + k] = bits[b];
-	return out;
-}
-function shiftRight(bits, N, k) {
-	const out = new Uint8Array(N);
-	for (let b = N - 1; b - k >= 0; b--) out[b - k] = bits[b];
-	return out;
-}
-/** NOT — polarity inversion, the vertical flip. */
-function invert(bits, N) {
-	const out = new Uint8Array(N);
-	for (let b = 0; b < N; b++) out[b] = bits[b] ^ 1;
-	return out;
-}
-/** XOR against a rising nibble ramp — the wavefolder. */
-function fold(bits, N) {
-	const out = bits.slice();
-	const n = nibCount$1(N);
-	for (let j = 0; j < n; j++) setNibAt$1(out, N, j, nibAt$1(out, N, j) ^ j & 15);
-	return out;
-}
-/**
-* BSWAP — reverse byte (nibble-pair) order; bit order inside a byte is kept.
-* A no-op at 8 bits: one byte has no byte order.
-*/
-function byteSwap(bits, N) {
-	const n = nibCount$1(N);
-	const bytes = n >> 1;
-	if (bytes < 2) return bits.slice();
-	const cur = new Array(n);
-	for (let j = 0; j < n; j++) cur[j] = nibAt$1(bits, N, j);
-	const out = new Uint8Array(N);
-	for (let j = 0; j < n; j++) {
-		const byteIdx = j >> 1;
-		const inByte = j & 1;
-		setNibAt$1(out, N, (bytes - 1 - byteIdx) * 2 + inByte, cur[j]);
-	}
-	return out;
-}
-/** Wavetable presets, identical to the formulas in index.html. */
-var TABLES = {
-	zero: () => 0,
-	max: () => 15,
-	sine: (n, j) => clampNib(7.5 + 7.5 * Math.sin(2 * Math.PI * j / n)),
-	cosine: (n, j) => clampNib(7.5 + 7.5 * Math.cos(2 * Math.PI * j / n)),
-	triangle: (n, j) => {
-		const t = n === 1 ? 0 : j / (n - 1);
-		return clampNib(15 * (1 - Math.abs(2 * t - 1)));
-	},
-	sawDown: (n, j) => clampNib(15 * (1 - j / Math.max(1, n - 1))),
-	sawUp: (n, j) => clampNib(15 * (j / Math.max(1, n - 1))),
-	square: (n, j) => j < n / 2 ? 15 : 0
-};
-function tableValues(name, N) {
-	const n = nibCount$1(N);
-	const fn = TABLES[name];
-	const out = new Array(n);
-	for (let j = 0; j < n; j++) out[j] = fn(n, j);
-	return out;
-}
 // src/core/routing.ts
 var createRouting = () => ({
 	routes: [],
@@ -1045,7 +1140,9 @@ function seedCarrierWord(width, cycles = 1) {
 * the environment's frame map (the three-lane app provides `A`–`F`, `Z1`–`Z3`;
 * a dynamic-lane environment provides `A`–`P`, `Z1`–`Z8`), the register width
 * `N`, or `log.<frame>` for the previous recorded snapshot. Functions: `floor`,
-* `ceil`, `round`, `abs`, `min`, `max` (round is half away from zero).
+* `ceil`, `round`, `abs`, `min`, `max` (round is half away from zero), plus the
+* register primitives `rol`, `ror`, `conj`, `anti`, `lerp`, `collapse`, `attract`,
+* `cavity`, `tent`, `fold`, `nib`, `tap`, `tapb`, `band`, `seed`, `just`.
 *
 * Errors are typed (`ExpressionError.code`) and never leak stacks. Limits bound
 * the source, AST depth, numeric size and shift counts so a bad patch cannot hang
@@ -1465,6 +1562,7 @@ var EXPRESSION_FUNCTIONS = [
 	"cavity",
 	"tent",
 	"fold",
+	"band",
 	"nib",
 	"tap",
 	"tapb",
@@ -1660,6 +1758,22 @@ function callFunction(name, args, env) {
 		const denom = eta.d;
 		for (let j = 0; j < count; j += 1) if (BigInt(Math.abs(nibs[j] - 8)) * denom > threshold) nibs[j] = 15 - nibs[j];
 		return rational(nibblesToWord(nibs), 1n);
+	}
+	if (name === "band") {
+		if (args.length !== 3 && args.length !== 4) fail("E_EXPR_SYNTAX", "band() takes three or four arguments: band(word, start, end) or band(base, over, start, end)");
+		const count = nibbleCountOf(env, "band");
+		const isMerge = args.length === 4;
+		const base = isMerge ? wordOf(args[0], env, "band") : 0n;
+		const over = wordOf(args[isMerge ? 1 : 0], env, "band");
+		const start = intOf(args[isMerge ? 2 : 1], "band start");
+		const end = intOf(args[isMerge ? 3 : 2], "band end");
+		const limit = BigInt(count);
+		if (start < 0n || end > limit || start > end) fail("E_EXPR_DOMAIN", `band() needs 0 <= start <= end <= ${count} nibbles`, "indices are MSB-first nibble positions; use N / 4 for the whole word");
+		if (start === end) return rational(base, 1n);
+		const hiBits = (limit - start) * 4n;
+		const loBits = (limit - end) * 4n;
+		const spanMask = (1n << hiBits - loBits) - 1n << loBits;
+		return rational(base & ((1n << BigInt(env.width)) - 1n ^ spanMask) | over & spanMask, 1n);
 	}
 	if (name === "nib" || name === "tap" || name === "tapb") {
 		if (args.length !== 2) fail("E_EXPR_SYNTAX", `${name}() takes two arguments: ${name}(word, index)`);
@@ -2069,12 +2183,29 @@ var UNARY = {
 	fold: (bits, n) => fold(bits, n),
 	bswap: (bits, n) => byteSwap(bits, n)
 };
-/** Applies a unary op to a register's truth bits (target resync is the caller's). */
-function applyUnary(reg, op, amount = 0) {
+/**
+* Applies a unary op to a register's truth bits (target resync is the caller's).
+* When `band` is supplied, the op runs strictly locally inside `[start, end)`
+* so locked bits outside the band never bleed in or change.
+*/
+function applyUnary(reg, op, amount = 0, band) {
+	const norm = normalizeBand(band, S.N);
+	if (norm) {
+		reg.bits = applyOpToBand(reg.bits, S.N, norm, (slice, bandN) => UNARY[op](slice, bandN, amount));
+		return;
+	}
 	reg.bits = UNARY[op](reg.bits, S.N, amount);
 }
-/** Loads a wavetable preset into a register's truth bits. */
-function applyPreset(reg, name) {
+/**
+* Loads a wavetable preset into a register's truth bits.
+* When `band` is supplied, stamps one full cycle locally inside `[start, end)`.
+*/
+function applyPreset(reg, name, band) {
+	const norm = normalizeBand(band, S.N);
+	if (norm) {
+		reg.bits = applyTableToBand(reg.bits, S.N, norm, name);
+		return;
+	}
 	const n = S.N >> 2;
 	const values = new Array(n);
 	for (let j = 0; j < n; j++) values[j] = TABLES[name](n, j);
@@ -2655,6 +2786,14 @@ function evalSpline(sp, x) {
 */
 var stripEl = document.getElementById("strip");
 var nibsEl = document.getElementById("nibs");
+var bandGlowEl = document.getElementById("bandGlow");
+var stripBandBarEl = document.getElementById("stripBandBar");
+var bandRangeTextEl = document.getElementById("bandRangeText");
+var bandMetaTextEl = document.getElementById("bandMetaText");
+var bandHexTextEl = document.getElementById("bandHexText");
+var bandPopTextEl = document.getElementById("bandPopText");
+var bandClearBtnEl = document.getElementById("bandClearBtn");
+var operateBandPillEl = document.getElementById("operateBandPill");
 var rovingJ = 0;
 function nibAriaText(j, v, n) {
 	const base = S.N - 1 - 4 * j;
@@ -2697,7 +2836,7 @@ function renderStrip() {
 			html += `<i class="${cls}" data-b="${b}">${r.bits[b]}</i>`;
 		}
 		html += `</div>`;
-		html += `<div class="hex" title="scroll to adjust this nibble">${v.toString(16).toUpperCase()}</div>`;
+		html += `<div class="hex" title="scroll to adjust nibble · Shift+click/drag to select band">${v.toString(16).toUpperCase()}</div>`;
 		html += `<div class="dec">${v}</div>`;
 		const showWt = !compact || j % 8 === 0 || j === n - 1;
 		html += `<div class="wt">${showWt ? "2^" + nibWeightPow(j) : ""}</div>`;
@@ -2713,6 +2852,7 @@ function renderStrip() {
 	stripEl.setAttribute("role", "group");
 	stripEl.setAttribute("aria-label", `${label} register${readonly ? ", read-only" : ""}`);
 	syncHoverClasses();
+	syncBandOverlay();
 }
 function patchNibble(j) {
 	const ff = curFreeFrame();
@@ -2735,6 +2875,7 @@ function patchNibble(j) {
 		el.setAttribute("aria-valuenow", String(v));
 		el.setAttribute("aria-valuetext", nibAriaText(j, v, n));
 	}
+	if (S.band) syncBandOverlay();
 }
 /**
 * Moves the roving tabindex to nibble `j` and focuses it.
@@ -2753,6 +2894,55 @@ function syncHoverClasses() {
 	const kids = nibsEl.children;
 	const hotKey = focusKey();
 	for (let j = 0; j < kids.length; j++) kids[j].classList.toggle("hot", j === S.hoverJ && S.hoverReg === hotKey);
+}
+/**
+* Sync the active nibble band's perimeter glow, `.in-band` classes and
+* local place-value readout (`hex × 2^lo · pop`). Safe to call on render,
+* fast nibble patches and viewport resizes with zero layout shift on `.nib`.
+*/
+function syncBandOverlay() {
+	const band = activeBand();
+	const kids = nibsEl.children;
+	for (let j = 0; j < kids.length; j++) kids[j].classList.toggle("in-band", !!band && j >= band.start && j < band.end);
+	const r = activeReg();
+	const summary = band ? summarizeBand(r.bits, S.N, band) : null;
+	stripEl.classList.toggle("has-band", !!summary);
+	if (!summary) {
+		if (bandGlowEl) bandGlowEl.hidden = true;
+		if (stripBandBarEl) stripBandBarEl.hidden = true;
+		if (operateBandPillEl) operateBandPillEl.hidden = true;
+		return;
+	}
+	const first = kids[summary.start];
+	const last = kids[summary.end - 1];
+	if (bandGlowEl && first && last) {
+		const sr = stripEl.getBoundingClientRect();
+		const fr = first.getBoundingClientRect();
+		const lr = last.getBoundingClientRect();
+		const left = fr.left - sr.left + stripEl.scrollLeft - 2;
+		const right = lr.right - sr.left + stripEl.scrollLeft + 2;
+		const top = fr.top - sr.top + stripEl.scrollTop - 1;
+		const height = fr.height + 2;
+		bandGlowEl.style.left = `${left.toFixed(2)}px`;
+		bandGlowEl.style.top = `${top.toFixed(2)}px`;
+		bandGlowEl.style.width = `${Math.max(0, right - left).toFixed(2)}px`;
+		bandGlowEl.style.height = `${height.toFixed(2)}px`;
+		bandGlowEl.hidden = false;
+	}
+	const label = activeFrameLabel();
+	const scaleText = summary.lo === 0 ? "×2^0" : `×2^${summary.lo}`;
+	if (bandRangeTextEl) bandRangeTextEl.textContent = `band ${summary.start}..${summary.end}`;
+	if (bandMetaTextEl) bandMetaTextEl.textContent = `${summary.bitWidth}b · ${scaleText}`;
+	if (bandHexTextEl) {
+		bandHexTextEl.textContent = summary.hex;
+		bandHexTextEl.title = `band(${label}, ${summary.start}, ${summary.end}) · 0x${summary.hex} ${scaleText}`;
+	}
+	if (bandPopTextEl) bandPopTextEl.textContent = `pop ${summary.pop}/${summary.bitWidth}`;
+	if (stripBandBarEl) stripBandBarEl.hidden = false;
+	if (operateBandPillEl) {
+		operateBandPillEl.textContent = `band ${summary.start}..${summary.end}`;
+		operateBandPillEl.hidden = false;
+	}
 }
 // src/render/readouts.js
 /**
@@ -4582,7 +4772,7 @@ function createStageBar(deps) {
 * native button in the readout row (Tab, then Enter/Space); it adds no shortcut.
 */
 function attachKeyboard(deps) {
-	const { frameNav, syncViewUi, selectLane, setSplitMode, applyExample, loadCSV, copyMenu, onDropError, S: liveState, DEMO } = deps;
+	const { frameNav, syncViewUi, selectLane, setSplitMode, applyExample, loadCSV, copyMenu, clearStripBand, onDropError, S: liveState, DEMO } = deps;
 	document.addEventListener("keydown", (e) => {
 		if (e.key === "Escape" && frameNav.isOpen()) {
 			frameNav.close(true);
@@ -4591,6 +4781,11 @@ function attachKeyboard(deps) {
 		}
 		if (e.key === "Escape" && liveState.copyArmed) {
 			copyMenu.close(true);
+			e.preventDefault();
+			return;
+		}
+		if (e.key === "Escape" && liveState.band && clearStripBand) {
+			clearStripBand();
 			e.preventDefault();
 			return;
 		}
@@ -4799,7 +4994,7 @@ function createControls(deps) {
 	});
 	function applyTable(name, reg = activeReg()) {
 		if (isFocusDriven()) return;
-		applyPreset(reg, name);
+		applyPreset(reg, name, activeBand());
 		commit();
 	}
 	document.querySelectorAll("[data-op]").forEach((btn) => {
@@ -4807,7 +5002,7 @@ function createControls(deps) {
 			if (isFocusDriven()) return;
 			lfoStop();
 			const k = Number(document.getElementById("amount").value) || 4;
-			applyUnary(activeReg(), btn.dataset.op, k);
+			applyUnary(activeReg(), btn.dataset.op, k, activeBand());
 			commit();
 		});
 	});
@@ -11149,6 +11344,43 @@ var PATCH_PRESETS = [
 				}
 			};
 		}
+	},
+	{
+		id: "complement-pair",
+		name: "Complement Pair",
+		summary: "256b · 3D · 18s / ~18s / 3030…31",
+		description: "The max-octane sine — `0x18` repeated, the top rung of the width's band — with its bitwise complement live on B, so Z1 is the word-level difference `0x3030…31` (POP 65). Edit A and the pair, and the difference, follow.",
+		amount: 1,
+		record: false,
+		autoLfo: false,
+		folds: { "1": "b-far" },
+		build: () => {
+			const N = 256;
+			return {
+				schema: 5,
+				app: PROJECT_APP,
+				savedAt: PRESET_SAVED_AT,
+				N,
+				view: {
+					lane: "1",
+					view3d: true,
+					split3d: false,
+					splitPair: ["1", "2"],
+					activePane: 0,
+					lfoMode: "rotcw",
+					lfoRate: 8
+				},
+				lanes: { "1": laneDoc({
+					a: "18".repeat(32),
+					b: zeroHex(N),
+					binop: "sub",
+					edit: "a",
+					expressions: { b: "~A" }
+				}) },
+				routes: [],
+				parked: {}
+			};
+		}
 	}
 ];
 // src/io/autosave.js
@@ -12391,13 +12623,16 @@ function draw() {
 	G.nibW = nibW;
 	G.nibGap = nibGap;
 	const gapPx = nibGap.toFixed(2) + "px";
-	if (nibsEl.style.gap !== gapPx) nibsEl.style.gap = gapPx;
+	if (nibsEl.style.gap !== gapPx) {
+		nibsEl.style.gap = gapPx;
+		if (S.band) syncBandOverlay();
+	}
 	const compact = pw / n < 46;
 	if (S.compact !== compact) {
 		S.compact = compact;
 		stripEl.classList.toggle("compact", compact);
 		renderStrip();
-	}
+	} else if (S.band) syncBandOverlay();
 	const yOf = (v) => y1 - v / 15 * ph;
 	const cx = (x0 + x1) / 2;
 	const cy = yOf(7.5);
@@ -12624,6 +12859,7 @@ var getPad = () => PAD;
 			const mappedFree = {};
 			for (const fk of liveFreeFrameKeys()) mappedFree[fk] = remap(S.freeFrames[fk].reg);
 			S.N = newN;
+			clearBand();
 			for (const k of liveLaneKeys()) {
 				const sl = S.lanes[k];
 				for (const [r, vals] of [[sl.A, mapped[k].a], [sl.B, mapped[k].b]]) {
@@ -12796,7 +13032,45 @@ var getPad = () => PAD;
 			syncHoverClasses();
 		}
 	});
+	let bandDragging = false;
+	let suppressBandClick = false;
+	function clearStripBand() {
+		if (!S.band && S.bandAnchor === null) return;
+		clearBand();
+		syncBandOverlay();
+	}
+	if (bandClearBtnEl) bandClearBtnEl.addEventListener("click", () => clearStripBand());
+	nibsEl.addEventListener("pointerdown", (e) => {
+		if (e.button !== 0 || !e.shiftKey) return;
+		const nib = e.target.closest(".nib");
+		if (!nib) return;
+		const j = Number(nib.dataset.j);
+		if (!Number.isInteger(j)) return;
+		e.preventDefault();
+		suppressBandClick = true;
+		if (S.bandAnchor === null) {
+			S.bandAnchor = j;
+			setBand(j, j);
+		} else if (S.band && S.band.start === j && S.band.end === j + 1 && S.bandAnchor === j) {
+			clearBand();
+			bandDragging = false;
+			syncBandOverlay();
+			return;
+		} else setBand(S.bandAnchor, j);
+		bandDragging = true;
+		syncBandOverlay();
+	});
+	window.addEventListener("pointerup", () => {
+		bandDragging = false;
+	});
+	window.addEventListener("pointercancel", () => {
+		bandDragging = false;
+	});
 	nibsEl.addEventListener("click", (e) => {
+		if (suppressBandClick || e.shiftKey) {
+			suppressBandClick = false;
+			return;
+		}
 		const nib = e.target.closest(".nib");
 		const bit = e.target.closest(".bit");
 		if (!bit) {
@@ -12876,9 +13150,13 @@ var getPad = () => PAD;
 		});
 	}, { passive: false });
 	nibsEl.addEventListener("pointerover", (e) => {
-		if (!activeEditable()) return;
 		const nib = e.target.closest(".nib");
 		const j = nib ? Number(nib.dataset.j) : -1;
+		if (bandDragging && S.bandAnchor !== null && j >= 0) {
+			setBand(S.bandAnchor, j);
+			syncBandOverlay();
+		}
+		if (!activeEditable()) return;
 		const hotKey = isFreeFocused() ? "a" : focusKey();
 		if (j !== S.hoverJ || S.hoverReg !== hotKey) {
 			S.hoverJ = j;
@@ -13465,6 +13743,7 @@ var getPad = () => PAD;
 		selectLane,
 		setSplitMode,
 		copyMenu,
+		clearStripBand,
 		onDropError: (name) => setSourceStatus(`could not read ${name}`, true),
 		S,
 		DEMO
@@ -13540,6 +13819,7 @@ var getPad = () => PAD;
 		rememberUnknownFields(raw);
 		let result;
 		store.patch(() => {
+			clearBand();
 			result = applyProject(raw);
 		});
 		if (!result || !result.ok) {
@@ -15484,6 +15764,95 @@ var getPad = () => PAD;
   }
 
   .nib.hot { background: rgba(52,211,153,0.08); }
+  .nib.in-band { background: rgba(52,211,153,0.075); }
+  .nib.in-band.hot { background: rgba(52,211,153,0.14); }
+  .nib.in-band .hex { color: var(--text); }
+
+  /* Active in-place nibble band perimeter glow — one unbroken luminous box
+     spanning [start, end) without changing any .nib flex width or canvas
+     alignment. Positioned over #nibs from render/strip.js. */
+  .band-glow {
+    position: absolute;
+    pointer-events: none;
+    z-index: 2;
+    border-radius: 5px;
+    border: 1.5px solid var(--accent);
+    box-shadow:
+      0 0 0 1px rgba(52,211,153,0.22),
+      0 0 14px rgba(52,211,153,0.28),
+      inset 0 0 10px rgba(52,211,153,0.09);
+  }
+  .band-glow[hidden] { display: none; }
+
+  .strip-band-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin: 7px var(--pad) 0;
+    padding: 4px 10px;
+    border: 1px solid rgba(52,211,153,0.34);
+    border-radius: 5px;
+    background: rgba(52,211,153,0.06);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.3;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .strip-band-bar[hidden] { display: none; }
+  .band-chip-label {
+    color: var(--accent);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .band-chip-meta { color: var(--text); }
+  .band-chip-hex {
+    color: var(--text);
+    background: rgba(15,23,20,0.65);
+    border: 1px solid var(--line-soft);
+    border-radius: 3px;
+    padding: 1px 6px;
+    max-width: min(44ch, 45vw);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .band-chip-pop { color: var(--dim); }
+  .band-clear {
+    margin-left: auto;
+    border: 1px solid rgba(52,211,153,0.38);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 1px 7px;
+    cursor: pointer;
+    letter-spacing: 0.03em;
+  }
+  .band-clear:hover {
+    background: rgba(52,211,153,0.14);
+    border-color: var(--accent);
+  }
+  .band-clear:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .band-scope-pill {
+    margin-left: 8px;
+    padding: 0 5px;
+    border-radius: 3px;
+    border: 1px solid rgba(52,211,153,0.42);
+    background: rgba(52,211,153,0.1);
+    color: var(--accent);
+    font-size: 8.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+  .band-scope-pill[hidden] { display: none; }
 
   /* The whole nibble is one semantic target and the keyboard editor's focus
      unit (DESIGN §8 nibble spinbutton / §10.32). The ring wraps the nibble,
@@ -16308,7 +16677,8 @@ var getPad = () => PAD;
     .lens-btn,
     .truth-toggle,
     .presets-caret,
-    .nib {
+    .nib,
+    .band-glow {
       transition: none;
     }
   }
@@ -16502,7 +16872,15 @@ var getPad = () => PAD;
 </section>
 
 <section class="strip" id="strip" data-edit="A">
+  <div class="band-glow" id="bandGlow" hidden aria-hidden="true"></div>
   <div class="nibs" id="nibs"></div>
+  <div class="strip-band-bar" id="stripBandBar" hidden role="status" aria-live="polite">
+    <span class="band-chip-label" id="bandRangeText">band 0..0</span>
+    <span class="band-chip-meta" id="bandMetaText"></span>
+    <code class="band-chip-hex" id="bandHexText"></code>
+    <span class="band-chip-pop" id="bandPopText"></span>
+    <button class="band-clear" id="bandClearBtn" type="button" title="Clear active nibble band (Esc)" aria-label="Clear active nibble band">× clear</button>
+  </div>
 </section>
 
 <section class="meta" id="meta">
@@ -16571,7 +16949,7 @@ var getPad = () => PAD;
   </div>
 
   <div class="group" role="group" aria-label="operate">
-    <label>operate</label>
+    <label>operate<span class="band-scope-pill" id="operateBandPill" hidden></span></label>
     <span class="sub-label">presets</span>
     <button class="op" data-preset="zero" title="All zeros" aria-label="all zeros 0">0</button>
     <button class="op" data-preset="max" title="All ones (F)" aria-label="all ones F">F</button>

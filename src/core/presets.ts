@@ -1145,6 +1145,46 @@ export const PATCH_PRESETS: readonly PatchPreset[] = [
       };
     },
   },
+  {
+    id: "complement-pair",
+    name: "Complement Pair",
+    summary: "256b · 3D · 18s / ~18s / 3030…31",
+    description:
+      "The max-octane sine — `0x18` repeated, the top rung of the width's band — with its bitwise complement live on B, so Z1 is the word-level difference `0x3030…31` (POP 65). Edit A and the pair, and the difference, follow.",
+    amount: 1,
+    record: false,
+    autoLfo: false,
+    folds: { "1": "b-far" },
+    build: () => {
+      const N = 256;
+      return {
+        schema: PROJECT_SCHEMA,
+        app: PROJECT_APP,
+        savedAt: PRESET_SAVED_AT,
+        N,
+        view: {
+          lane: "1",
+          view3d: true,
+          split3d: false,
+          splitPair: ["1", "2"],
+          activePane: 0,
+          lfoMode: "rotcw",
+          lfoRate: 8,
+        },
+        lanes: {
+          "1": laneDoc({
+            a: "18".repeat(N >> 3),
+            b: zeroHex(N),
+            binop: "sub",
+            edit: "a",
+            expressions: { b: "~A" },
+          }),
+        },
+        routes: [],
+        parked: {},
+      };
+    },
+  },
 ];
 
 /** Look up a built-in patch preset by stable id. */

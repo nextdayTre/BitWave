@@ -55,7 +55,8 @@ export function fold(bits: Uint8Array, N: number): Uint8Array {
 
 /**
  * BSWAP — reverse byte (nibble-pair) order; bit order inside a byte is kept.
- * A no-op at 8 bits: one byte has no byte order.
+ * A no-op at 8 bits: one byte has no byte order. When invoked on an odd-nibble
+ * local band, whole bytes reverse and the trailing unpaired nibble stays put.
  */
 export function byteSwap(bits: Uint8Array, N: number): Uint8Array {
   const n = nibCount(N);
@@ -67,11 +68,118 @@ export function byteSwap(bits: Uint8Array, N: number): Uint8Array {
   const out = new Uint8Array(N);
   for (let j = 0; j < n; j++) {
     const byteIdx = j >> 1;
+    if (byteIdx >= bytes) {
+      setNibAt(out, N, j, cur[j]);
+      continue;
+    }
     const inByte = j & 1;
     const dest = (bytes - 1 - byteIdx) * 2 + inByte;
     setNibAt(out, N, dest, cur[j]);
   }
   return out;
+}
+
+export interface NibbleBand {
+  /** Inclusive MSB-first start nibble index (`0 <= start < end <= N / 4`). */
+  start: number;
+  /** Exclusive MSB-first end nibble index (`0 < end <= N / 4`). */
+  end: number;
+}
+
+export interface BandBounds {
+  start: number;
+  end: number;
+  nibs: number;
+  /** Inclusive LSB-first start bit index (`bits[lo]` is the band's LSB). */
+  lo: number;
+  /** Exclusive LSB-first end bit index (`bits[hi - 1]` is the band's MSB). */
+  hi: number;
+  /** Band width in bits (`hi - lo = nibs * 4`). */
+  bitWidth: number;
+}
+
+export interface BandSummary extends BandBounds {
+  /** Uppercase hex of the band's local nibbles (MSB-first, length = `nibs`). */
+  hex: string;
+  /** Number of 1-bits inside the band. */
+  pop: number;
+}
+
+/** Validate and normalize an MSB-first nibble band `[start, end)` against width `N`. */
+export function normalizeBand(band: NibbleBand | null | undefined, N: number): NibbleBand | null {
+  if (!band) return null;
+  const max = nibCount(N);
+  const start = Math.trunc(band.start);
+  const end = Math.trunc(band.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  if (start < 0 || end > max || start >= end) return null;
+  return { start, end };
+}
+
+/** Convert an MSB-first nibble band `[start, end)` into contiguous LSB-first bit bounds. */
+export function bandBounds(band: NibbleBand, N: number): BandBounds | null {
+  const norm = normalizeBand(band, N);
+  if (!norm) return null;
+  const max = nibCount(N);
+  const nibs = norm.end - norm.start;
+  const lo = (max - norm.end) * 4;
+  const hi = (max - norm.start) * 4;
+  return { start: norm.start, end: norm.end, nibs, lo, hi, bitWidth: hi - lo };
+}
+
+/**
+ * Apply any width-agnostic bit-slice unary op strictly inside `[start, end)`,
+ * leaving all bits outside the band untouched.
+ */
+export function applyOpToBand(
+  bits: Uint8Array,
+  N: number,
+  band: NibbleBand,
+  op: (slice: Uint8Array, bandN: number) => Uint8Array,
+): Uint8Array {
+  const b = bandBounds(band, N);
+  if (!b) return bits.slice();
+  const slice = bits.slice(b.lo, b.hi);
+  const next = op(slice, b.bitWidth);
+  const out = bits.slice();
+  out.set(next, b.lo);
+  return out;
+}
+
+/**
+ * Stamp one full cycle of a wavetable preset locally into `[start, end)`,
+ * leaving every nibble outside the band untouched.
+ */
+export function applyTableToBand(
+  bits: Uint8Array,
+  N: number,
+  band: NibbleBand,
+  name: TableName,
+): Uint8Array {
+  const b = bandBounds(band, N);
+  if (!b) return bits.slice();
+  const out = bits.slice();
+  const fn = TABLES[name];
+  for (let k = 0; k < b.nibs; k++) {
+    setNibAt(out, N, b.start + k, fn(b.nibs, k));
+  }
+  return out;
+}
+
+/**
+ * Summarize a contiguous band's local hex, popcount and exact power-of-2
+ * place-value offset (`value = parseInt(hex, 16) * 2^lo`).
+ */
+export function summarizeBand(bits: Uint8Array, N: number, band: NibbleBand): BandSummary | null {
+  const b = bandBounds(band, N);
+  if (!b) return null;
+  let hex = "";
+  for (let j = b.start; j < b.end; j++) {
+    hex += nibAt(bits, N, j).toString(16).toUpperCase();
+  }
+  let pop = 0;
+  for (let i = b.lo; i < b.hi; i++) pop += bits[i];
+  return { ...b, hex, pop };
 }
 
 export type TableName = "zero" | "max" | "sine" | "cosine" | "triangle" | "sawDown" | "sawUp" | "square";

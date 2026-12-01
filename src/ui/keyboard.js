@@ -10,7 +10,7 @@
  */
 
 export function attachKeyboard(deps) {
-  const { frameNav, syncViewUi, selectLane, setSplitMode, applyExample, loadCSV, copyMenu, onDropError, S: liveState, DEMO } = deps;
+  const { frameNav, syncViewUi, selectLane, setSplitMode, applyExample, loadCSV, copyMenu, clearStripBand, onDropError, S: liveState, DEMO } = deps;
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && frameNav.isOpen()) {
@@ -20,6 +20,11 @@ export function attachKeyboard(deps) {
     }
     if (e.key === "Escape" && liveState.copyArmed) {
       copyMenu.close(true);
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "Escape" && liveState.band && clearStripBand) {
+      clearStripBand();
       e.preventDefault();
       return;
     }

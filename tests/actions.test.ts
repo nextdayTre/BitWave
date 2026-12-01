@@ -2,6 +2,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 
 import { addRoute, clearRoutes } from "../src/core/routing.ts";
+import { summarizeBand } from "../src/core/ops.ts";
 import {
   addLane,
   applyPreset,
@@ -20,11 +21,14 @@ import {
 import {
   APP_LANE_CAP,
   S,
+  activeBand,
   bigToReg,
+  clearBand,
   liveLaneKeys,
   makeLaneState,
   nibValue,
   regToBig,
+  setBand,
   type Reg,
   type LaneState,
 } from "../src/state/instrument.ts";
@@ -68,6 +72,59 @@ test("actions: presets load the core wavetables", () => {
   assert.equal(hex64(lane.A), "FFFFFFFFFFFFFFFF");
   applyPreset(lane.A, "zero");
   assert.equal(hex64(lane.A), "0000000000000000");
+});
+
+test("actions: local-band unary ops & presets isolate [start, end) with zero neighbor bleed", () => {
+  const lane = makeLaneState("1", 64, "xor");
+  // Upper 8 nibbles locked to F (bits 63..32), lower 8 nibbles hold 0x12345678
+  seed(lane.A, 0xffffffff12345678n);
+
+  // ROL 4 inside [8, 16) rotates only 12345678 -> 23456781; locked FFFFFFFF untouched
+  applyUnary(lane.A, "rol", 4, { start: 8, end: 16 });
+  assert.equal(hex64(lane.A), "FFFFFFFF23456781");
+
+  // ROR 4 restores 12345678 without pulling F bits from nibble 7
+  applyUnary(lane.A, "ror", 4, { start: 8, end: 16 });
+  assert.equal(hex64(lane.A), "FFFFFFFF12345678");
+
+  // SHL 4 inside [8, 16) shifts in 0 at LSB and drops 1 without disturbing upper FFFFFFFF
+  applyUnary(lane.A, "shl", 4, { start: 8, end: 16 });
+  assert.equal(hex64(lane.A), "FFFFFFFF23456780");
+
+  // NOT inside [12, 16) flips only the last 4 nibbles
+  applyUnary(lane.A, "not", 0, { start: 12, end: 16 });
+  assert.equal(hex64(lane.A), "FFFFFFFF2345987F");
+
+  // Odd-nibble BSWAP inside [9, 14) (5 nibbles: 34 59 8) swaps whole bytes -> 59 34 8
+  applyUnary(lane.A, "bswap", 0, { start: 9, end: 14 });
+  assert.equal(hex64(lane.A), "FFFFFFFF2593487F");
+
+  // Local preset inside [8, 12) writes square (FF00) without touching neighbors
+  applyPreset(lane.A, "square", { start: 8, end: 12 });
+  assert.equal(hex64(lane.A), "FFFFFFFFF000487F".replace("F000", "FF00"));
+
+  // Single-nibble preset stays safe and isolated
+  applyPreset(lane.A, "zero", { start: 0, end: 1 });
+  assert.equal(hex64(lane.A), "0FFFFFFFFF00487F");
+
+  // summarizeBand reports exact local hex, bitWidth, pop and place-value weight 2^lo
+  const upper = summarizeBand(lane.A.bits, 64, { start: 0, end: 8 });
+  assert.deepEqual(upper, {
+    start: 0,
+    end: 8,
+    nibs: 8,
+    lo: 32,
+    hi: 64,
+    bitWidth: 32,
+    hex: "0FFFFFFF",
+    pop: 28,
+  });
+
+  // Instrument transient band helpers normalize order-independent endpoints and clear cleanly
+  assert.deepEqual(setBand(12, 8), { start: 8, end: 13 });
+  assert.deepEqual(activeBand(), { start: 8, end: 13 });
+  clearBand();
+  assert.equal(activeBand(), null);
 });
 
 test("actions: bit and nibble writes keep target in step", () => {

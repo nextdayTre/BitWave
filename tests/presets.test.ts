@@ -54,7 +54,7 @@ function loadAndPrime(id: string): void {
 }
 
 test("PATCH_PRESETS metadata is unique, deterministic and schema-5 valid", () => {
-  assert.equal(PATCH_PRESETS.length, 17);
+  assert.equal(PATCH_PRESETS.length, 18);
   const ids = new Set<string>();
   for (const preset of PATCH_PRESETS) {
     assert.ok(!ids.has(preset.id), `duplicate id: ${preset.id}`);
@@ -313,4 +313,14 @@ test("vector-wavetable-orbit walks the four corner waves in quadrature", () => {
   assert.equal(toHex(S.lanes["1"].A.bits, S.N), "8899AABB55566677");
   S.lfo.t = 0;
   evaluate(true);
+});
+
+test("complement-pair shows the max-octane 18s, its live complement and the word difference", () => {
+  loadAndPrime("complement-pair");
+  assert.equal(S.N, 256);
+  assert.equal(S.view3d, true);
+  assert.equal(toHex(S.lanes["1"].A.bits, S.N), "18".repeat(32));
+  assert.equal(toHex(S.lanes["1"].B.bits, S.N), "E7".repeat(32), "B should be the bitwise complement of A");
+  assert.equal(toHex(S.lanes["1"].Z.bits, S.N), "30".repeat(31) + "31", "Z1 should be A minus ~A");
+  assert.equal(popcount(regToBig(S.lanes["1"].Z.bits, S.N)), 65);
 });

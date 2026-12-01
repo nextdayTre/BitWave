@@ -13,6 +13,7 @@ import { DEMO } from "../state/dataset.ts";
 import {
   S,
   SIZES,
+  activeBand,
   activeEditable,
   activeFrameLabel,
   activeReg,
@@ -215,7 +216,7 @@ export function createControls(deps) {
 
   function applyTable(name, reg = activeReg()) {
     if (isFocusDriven()) return;
-    applyPreset(reg, name);
+    applyPreset(reg, name, activeBand());
     commit();
   }
 
@@ -224,7 +225,7 @@ export function createControls(deps) {
       if (isFocusDriven()) return;     // a driven input has no local edit
       lfoStop();                       // a manual op takes the wheel back
       const k = Number(document.getElementById("amount").value) || 4;
-      applyUnary(activeReg(), btn.dataset.op, k);
+      applyUnary(activeReg(), btn.dataset.op, k, activeBand());
       commit();
     });
   });
