@@ -8,6 +8,29 @@ Two operands (A, B) feed a derived result (Z), across **1–8 numbered lanes**
 (the default instrument boots with three), with 2-D and 3-D views, an LFO,
 CSV/TSV import and observation export.
 
+## Why geometry and in-place banding?
+
+A CLI or assembly debugger forces you to read a 256-bit word as a 78-digit decimal integer
+or a wall of hex where the leftmost byte alone owns `255/256` (`99.61%`) of the numeric
+magnitude—drowning out the other 248 bits. BitWave puts **two geometries side by side**:
+
+- **Linear wavetable canvas** — every nibble across the width has equal visual weight, so
+  structure, symmetry, carries and bit-field boundaries show up at a glance.
+- **In-place nibble bands (`Shift+click` / `Shift+drag` on the strip, `Esc` to clear)** —
+  frame any contiguous span `[start, end)` with a glowing perimeter to factor out its
+  exact place-value offset (`<local hex> × 2^lo · pop`) and scope `03 // OPERATE`
+  (`NOT`, `ROL`/`ROR`, `SHL`/`SHR`, `FOLD`, `BSWAP`, presets) **strictly locally** inside
+  the band without disturbing locked upper pedestals or leaving hover+wheel editing behind.
+  In expressions, the same mental model lives in one function: `band(word, start, end)`
+  (isolate in place) and `band(base, over, start, end)` (merge in place).
+
+Because place value falls off by `16×` per nibble, even a one-nibble phase shift can swing
+a complement's numeric weight dramatically while leaving the waveform shape unchanged
+(for example, `~0x18… = 0xE7…` is an exact `77 : 8` = `9.625×` jump at every width, while
+`~0x81… = 0x7E…` is `42 : 43` ≈ `0.977×` — see
+[`docs/BREATH-AS-CONSTANTS.md`](docs/BREATH-AS-CONSTANTS.md) §2.6). Factoring a band by
+`2^lo` recovers those exact local proportions anywhere along the register.
+
 ## Run it
 
 **`bitwave-v2.html`** is the instrument: one self-contained HTML file, no server,

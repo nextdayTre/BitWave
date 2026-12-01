@@ -103,6 +103,39 @@ The vertical axis is coupled to this. For `1, 8` the headroom is `−1 … +7`: 
 
 The vector, then: fix the width, take each `k` in the family, and record the sign plane (or its per-byte popcount) per tick. That matrix is the data vector — integer, exact, and dependent on the 4-bit grid, so nothing outside this representation has it. It is also the square-wave shadow of the sine: a sign plane at `k` carries the odd-`1/k` Fourier series, which is why it reads as a separate algebra beside the value spectrum.
 
+### 2.6 Place-value ratios and the `16 : 1` byte-gap leverage
+
+Any repeating-byte register `BB…B` of width `W = 8k` factors into its byte times a geometric repunit:
+
+```
+0xBB…B = B × (2^W − 1) / 255
+```
+
+When comparing two repeating-byte waves, the width-dependent repunit `(2^W − 1) / 255` cancels completely — so their integer ratio is **exact and invariant at every width** (`8, 16, 32, 64, 128, 256` bits) and inside any byte-aligned band:
+
+| pair | exact reduced ratio | decimal | bits (`log₂`) | base-10 (`log₁₀`) | share of `FF…F` |
+|---|---|---|---|---|---|
+| `E7… : 18…` | **`77 : 8`** | **`9.625×`** | `+3.27` bits | `+0.983` digits | `77/85` vs `8/85` (`90.6%` vs `9.4%`) |
+| `81… : 18…` | **`43 : 8`** | **`5.375×`** | `+2.43` bits | `+0.730` digits | `43/85` vs `8/85` (`50.6%` vs `9.4%`) |
+| `Sine : 18…` (`W → ∞`) | **`17 : 3`** | **`5.667×`** | `+2.50` bits | `+0.753` digits | `8/15` vs `8/85` (`53.3%` vs `9.4%`) |
+
+Because `log₁₀(9.625) ≈ +0.983`, `E7…` is almost literally **one full base-10 order of magnitude (`+1` decimal digit)** larger than `18…` at every width (2 vs 3 digits at 8b, 19 vs 20 at 64b, 77 vs 78 at 256b).
+
+This exposes the exact divergence between BitWave's **linear wavetable axis** and **exponential place-value axis**. On the canvas, `18` (`1, 8`, mean `4.5`) and `E7` (`14, 7`, mean `10.5`) have identical AC swing (`3.5`) and a `7 : 3` (`2.33×`) vertical mean ratio. Numerically, the high nibble inside each byte carries **`16×` the weight** of the low nibble (`16·1 + 8 = 24` vs `16·14 + 7 = 231`), stretching a `2.33×` mean shift into a `9.625×` integer jump. Rotating the same two-bit pair across the byte flips that leverage completely:
+
+| rot | byte | `~` complement | waveform mean ratio (`~A / A`) | exact integer ratio (`~A : A`) | numeric jump |
+|---|---|---|---|---|---|
+| 0 | `18` (`1, 8`) | `E7` (`14, 7`) | `2.33×` | **`77 : 8`** | **`9.625×`** (`+0.983` dec digits) |
+| 1 | `30` (`3, 0`) | `CF` (`12, 15`) | `9.00×` | **`69 : 16`** | **`4.3125×`** (`+0.635` dec digits) |
+| 2 | `60` (`6, 0`) | `9F` (`9, 15`) | `4.00×` | **`53 : 32`** | **`1.6563×`** (`+0.219` dec digits) |
+| 3 | `C0` (`12, 0`) | `3F` (`3, 15`) | `1.50×` | **`21 : 64`** | **`0.3281×`** (`−0.484` dec digits) |
+| 4 | `81` (`8, 1`) | `7E` (`7, 14`) | `2.33×` | **`42 : 43`** | **`0.9767×`** (almost **1 : 1**, slightly *smaller*) |
+| 5 | `03` (`0, 3`) | `FC` (`15, 12`) | `9.00×` | **`84 : 1`** | **`84.000×`** (`+1.924` dec digits) |
+| 6 | `06` (`0, 6`) | `F9` (`15, 9`) | `4.00×` | **`83 : 2`** | **`41.500×`** (`+1.618` dec digits) |
+| 7 | `0C` (`0, 12`) | `F3` (`15, 3`) | `1.50×` | **`81 : 4`** | **`20.250×`** (`+1.306` dec digits) |
+
+`81` and `18` are the same Nyquist sine shifted by one nibble, yet inverting `18` multiplies the integer by `9.625×` while inverting `81` *shrinks* it (`42 : 43`) — purely because of which side of the `16 : 1` intra-byte boundary the `8` occupies. Similarly, on a 256-bit word, the leftmost byte alone carries `255/256 ≈ 99.61%` of the whole integer's magnitude. Factoring any contiguous band `[start, end)` as `V_local × 2^lo` (with `lo = 4(M − end)`, as surfaced by the strip band readout, D62) strips off that exponential rail position and recovers these exact width-independent local ratios anywhere along the register.
+
 ---
 
 ## 3. The recipe
