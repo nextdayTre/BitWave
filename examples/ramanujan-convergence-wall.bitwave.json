@@ -1,0 +1,58 @@
+{
+  "schema": 5,
+  "app": "bitwave",
+  "savedAt": "2026-12-01T00:00:00Z",
+  "N": 64,
+  "view": {
+    "lane": "1",
+    "view3d": false,
+    "split3d": false,
+    "splitPair": [
+      "1",
+      "2"
+    ],
+    "activePane": 0,
+    "lfoMode": "rotcw",
+    "lfoRate": 4,
+    "activeFree": "2"
+  },
+  "lanes": {
+    "1": {
+      "a": "517CC195E5431201",
+      "b": "517CC1B7272205E9",
+      "showB": true,
+      "binop": "xor",
+      "edit": "a",
+      "seededB": true,
+      "lfoB": "0",
+      "colA": -1,
+      "colB": -1,
+      "focus": "z",
+      "frameVis": {
+        "a": true,
+        "b": true,
+        "z": true
+      }
+    }
+  },
+  "routes": [],
+  "parked": {},
+  "frames": {
+    "1": {
+      "hex": "517CC195E5431201",
+      "label": "0 locked"
+    },
+    "2": {
+      "hex": "00000022C26117E8",
+      "label": "6 locked"
+    },
+    "3": {
+      "hex": "0000000000000F7D",
+      "label": "13 locked"
+    },
+    "4": {
+      "hex": "0000000000000000",
+      "label": "16 locked"
+    }
+  }
+}

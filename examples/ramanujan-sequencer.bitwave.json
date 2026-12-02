@@ -1,0 +1,78 @@
+{
+  "schema": 5,
+  "app": "bitwave",
+  "savedAt": "2026-12-01T00:00:00Z",
+  "N": 32,
+  "view": {
+    "lane": "1",
+    "view3d": false,
+    "split3d": false,
+    "splitPair": [
+      "1",
+      "2"
+    ],
+    "activePane": 0,
+    "lfoMode": "rotcw",
+    "lfoRate": 4,
+    "activeFree": "1"
+  },
+  "lanes": {
+    "1": {
+      "a": "0396FC69",
+      "b": "063CF9C3",
+      "showB": true,
+      "binop": "xor",
+      "edit": "a",
+      "seededB": true,
+      "lfoB": "0",
+      "colA": -1,
+      "colB": -1,
+      "focus": "z",
+      "frameVis": {
+        "a": true,
+        "b": true,
+        "z": true
+      },
+      "expressions": {
+        "b": "((A & 0x77777777) << 1) | ((A & 0x88888888) >> 3)"
+      }
+    },
+    "2": {
+      "a": "0396FC69",
+      "b": "018CFE73",
+      "showB": true,
+      "binop": "xor",
+      "edit": "a",
+      "seededB": true,
+      "lfoB": "0",
+      "colA": -1,
+      "colB": -1,
+      "focus": "z",
+      "frameVis": {
+        "a": true,
+        "b": true,
+        "z": true
+      }
+    }
+  },
+  "routes": [],
+  "parked": {},
+  "frames": {
+    "1": {
+      "hex": "0396FC69",
+      "label": "t0 reedy"
+    },
+    "2": {
+      "hex": "05AA05AA",
+      "label": "t1 octave"
+    },
+    "3": {
+      "hex": "09C3F63C",
+      "label": "t2 odd"
+    },
+    "4": {
+      "hex": "00000000",
+      "label": "t3 rest"
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "schema": 5,
+  "app": "bitwave",
+  "savedAt": "2026-12-01T00:00:00.000Z",
+  "N": 64,
+  "view": {
+    "lane": "1",
+    "view3d": false,
+    "split3d": false,
+    "splitPair": [
+      "1",
+      "2"
+    ],
+    "activePane": 0,
+    "lfoMode": "rotcw",
+    "lfoRate": 4
+  },
+  "lanes": {
+    "1": {
+      "a": "9E3779B97F4A7C15",
+      "b": "F0000F0F0F000000",
+      "showB": true,
+      "binop": "and",
+      "edit": "a",
+      "seededB": true,
+      "lfoB": "0",
+      "colA": -1,
+      "colB": -1,
+      "focus": "z",
+      "frameVis": {
+        "a": true,
+        "b": true,
+        "z": true
+      }
+    },
+    "2": {
+      "a": "9E3761C8",
+      "b": "00000000",
+      "showB": false,
+      "binop": "xor",
+      "edit": "a",
+      "seededB": true,
+      "lfoB": "0",
+      "colA": -1,
+      "colB": -1,
+      "focus": "a",
+      "frameVis": {
+        "a": true,
+        "b": false,
+        "z": true
+      }
+    },
+    "3": {
+      "a": "6A0995F6",
+      "b": "00000000",
+      "showB": false,
+      "binop": "xor",
+      "edit": "a",
+      "seededB": true,
+      "lfoB": "0",
+      "colA": -1,
+      "colB": -1,
+      "focus": "a",
+      "frameVis": {
+        "a": true,
+        "b": false,
+        "z": true
+      }
+    }
+  },
+  "routes": [],
+  "parked": {}
+}
